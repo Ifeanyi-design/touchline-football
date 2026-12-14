@@ -2,9 +2,16 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Bell, Calendar } from "lucide-react";
+import { Bell, Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { ClubBadge } from "./ClubBadge";
 import { useApp } from "./AppProvider";
+import {
+  dateKey,
+  formatTime,
+  relativeDayLabel,
+  shortCompetitionName,
+  todayKey,
+} from "@/lib/format";
 
 export interface FixtureItem {
   id: string;
@@ -25,166 +32,199 @@ export interface FixtureItem {
   kickoffIso: string;
   competitionSlug: string;
   competitionName: string;
-  streamable: boolean;
+  hasStream: boolean;
+  hasCoverage: boolean;
 }
+
+type Filter = "all" | "live" | "upcoming" | "finished";
+
+interface DayOption {
+  key: string;
+  label: string;
+  dayNumber: string;
+  count: number;
+}
+
+const DAY_WINDOW_BEFORE = 3;
+const DAY_WINDOW_AFTER = 7;
 
 export function FixturesClient({ initialMatches }: { initialMatches: FixtureItem[] }) {
   const { openModal, spoilerFree, setPlayerPreference } = useApp();
-  const [selectedDay, setSelectedDay] = useState<string>("all");
-  const [streamableOnly, setStreamableOnly] = useState(false);
-  const [hideScores, setHideScores] = useState(spoilerFree);
-  const [customDate, setCustomDate] = useState("");
 
-  // Build 7 day pills around today
-  const dayOptions = useMemo(() => {
-    const base = new Date();
-    const list: Array<{ key: string; dow: string; num: string }> = [
-      { key: "all", dow: "All", num: "7d" },
-    ];
-    for (let offset = -1; offset <= 4; offset++) {
-      const d = new Date(base.getTime() + offset * 86_400_000);
-      const iso = d.toISOString().slice(0, 10);
-      const dow =
-        offset === 0
-          ? "Today"
-          : new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(d);
-      const num = String(d.getUTCDate());
-      list.push({ key: iso, dow, num });
+  // Captured once per mount so the day strip cannot shift mid-render.
+  const [todayMs] = useState(() => Date.now());
+
+  const byDate = useMemo(() => {
+    const map = new Map<string, FixtureItem[]>();
+    for (const match of initialMatches) {
+      const key = dateKey(match.kickoffIso);
+      const bucket = map.get(key);
+      if (bucket) bucket.push(match);
+      else map.set(key, [match]);
+    }
+    for (const bucket of map.values()) {
+      bucket.sort((a, b) => new Date(a.kickoffIso).getTime() - new Date(b.kickoffIso).getTime());
+    }
+    return map;
+  }, [initialMatches]);
+
+  const dayOptions = useMemo<DayOption[]>(() => {
+    const list: DayOption[] = [];
+    for (let offset = -DAY_WINDOW_BEFORE; offset <= DAY_WINDOW_AFTER; offset++) {
+      const date = new Date(todayMs + offset * 86_400_000);
+      const key = dateKey(date);
+      const count = byDate.get(key)?.length ?? 0;
+      if (count === 0 && key !== todayKey()) continue;
+      list.push({
+        key,
+        label: relativeDayLabel(key),
+        dayNumber: String(date.getDate()),
+        count,
+      });
     }
     return list;
-  }, []);
+  }, [byDate, todayMs]);
 
-  const filtered = useMemo(() => {
-    const activeDate = customDate || (selectedDay !== "all" ? selectedDay : null);
-    return initialMatches.filter((m) => {
-      if (streamableOnly && !m.streamable) return false;
-      if (activeDate) {
-        return m.kickoffIso.slice(0, 10) === activeDate;
-      }
-      return true;
+  // Defaulting to "today" was the single biggest fix on this page: the list used
+  // to open on 206 unsorted rows spread across a fortnight.
+  const initialDay = useMemo(() => {
+    const today = todayKey();
+    if ((byDate.get(today)?.length ?? 0) > 0) return today;
+    const firstWithMatches = dayOptions.find((option) => option.count > 0);
+    return firstWithMatches?.key ?? "all";
+  }, [byDate, dayOptions]);
+
+  const [selectedDay, setSelectedDay] = useState<string>(initialDay);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [hideScores, setHideScores] = useState(spoilerFree);
+
+  const activeDayIndex = dayOptions.findIndex((option) => option.key === selectedDay);
+
+  function shiftDay(direction: -1 | 1) {
+    if (dayOptions.length === 0) return;
+    const nextIndex = activeDayIndex + direction;
+    if (nextIndex < 0 || nextIndex >= dayOptions.length) return;
+    setSelectedDay(dayOptions[nextIndex].key);
+  }
+
+  const matchesForDay = useMemo(() => {
+    if (selectedDay === "all") return initialMatches;
+    return byDate.get(selectedDay) ?? [];
+  }, [byDate, initialMatches, selectedDay]);
+
+  const visible = useMemo(() => {
+    return matchesForDay.filter((match) => {
+      if (filter === "all") return true;
+      return match.status === filter;
     });
-  }, [initialMatches, selectedDay, streamableOnly, customDate]);
+  }, [matchesForDay, filter]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, { name: string; slug: string; games: FixtureItem[] }>();
-    for (const m of filtered) {
-      const group = map.get(m.competitionSlug) ?? {
-        name: m.competitionName,
-        slug: m.competitionSlug,
-        games: [],
-      };
-      group.games.push(m);
-      map.set(m.competitionSlug, group);
+  // Grouped by competition inside the chosen day, competitions ordered by their
+  // earliest kick-off so the biggest game of the day is not buried.
+  const groups = useMemo(() => {
+    const map = new Map<string, { name: string; slug: string; games: FixtureItem[]; first: number }>();
+    for (const match of visible) {
+      const existing = map.get(match.competitionSlug);
+      const kickoff = new Date(match.kickoffIso).getTime();
+      if (existing) {
+        existing.games.push(match);
+        existing.first = Math.min(existing.first, kickoff);
+      } else {
+        map.set(match.competitionSlug, {
+          name: match.competitionName,
+          slug: match.competitionSlug,
+          games: [match],
+          first: kickoff,
+        });
+      }
     }
-    return Array.from(map.values());
-  }, [filtered]);
+    return Array.from(map.values()).sort((a, b) => a.first - b.first);
+  }, [visible]);
+
+  const liveCount = matchesForDay.filter((match) => match.status === "live").length;
+  const selectedLabel =
+    selectedDay === "all" ? "All fixtures" : relativeDayLabel(selectedDay);
 
   return (
     <main className="tl-main tl-main-narrow">
-      <h1 className="tl-h1">FIXTURES AND RESULTS</h1>
+      <header className="tl-page-head">
+        <div>
+          <h1 className="tl-h1">FIXTURES &amp; RESULTS</h1>
+          <p className="tl-page-sub">
+            {selectedLabel} · {matchesForDay.length} {matchesForDay.length === 1 ? "match" : "matches"}
+            {liveCount > 0 ? ` · ${liveCount} live` : ""} · times in WAT
+          </p>
+        </div>
+        <div className="tl-day-nav">
+          <button
+            type="button"
+            className="tl-icon-btn"
+            aria-label="Previous day"
+            onClick={() => shiftDay(-1)}
+            disabled={activeDayIndex <= 0}
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="tl-icon-btn"
+            aria-label="Next day"
+            onClick={() => shiftDay(1)}
+            disabled={activeDayIndex < 0 || activeDayIndex >= dayOptions.length - 1}
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "stretch" }}>
-        {dayOptions.map((d) => {
-          const active = !customDate && selectedDay === d.key;
+      <div className="tl-day-strip" role="tablist" aria-label="Choose a matchday">
+        {dayOptions.map((option) => {
+          const active = option.key === selectedDay;
           return (
             <button
-              key={d.key}
+              key={option.key}
               type="button"
-              onClick={() => {
-                setCustomDate("");
-                setSelectedDay(d.key);
-              }}
-              style={{
-                minWidth: 82,
-                minHeight: 64,
-                borderRadius: 18,
-                border: `1px solid ${active ? "var(--lime)" : "var(--border)"}`,
-                background: active ? "var(--lime)" : "var(--surface)",
-                color: active ? "#0B0F0E" : "var(--text)",
-                cursor: "pointer",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 2,
-              }}
+              role="tab"
+              aria-selected={active}
+              className="tl-day-pill"
+              onClick={() => setSelectedDay(option.key)}
             >
-              <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.85 }}>{d.dow}</span>
-              <span style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: 22 }}>
-                {d.num}
+              <span className="tl-day-pill-label">
+                {option.label === "Today" || option.label === "Tomorrow"
+                  ? option.label
+                  : option.label.split(",")[0].slice(0, 3)}
               </span>
+              <span className="tl-day-pill-num">{option.dayNumber}</span>
+              <span className="tl-day-pill-count">{option.count || "–"}</span>
             </button>
           );
         })}
-
-        <label
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            minHeight: 64,
-            padding: "0 16px",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 18,
-            background: "var(--surface)",
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          <Calendar size={18} aria-hidden="true" />
-          <input
-            type="date"
-            aria-label="Pick a date"
-            value={customDate}
-            onChange={(e) => setCustomDate(e.target.value)}
-            style={{
-              background: "transparent",
-              border: 0,
-              color: "var(--text)",
-              fontWeight: 600,
-            }}
-          />
-        </label>
       </div>
 
-      <div className="tl-section-head">
-        <span style={{ color: "var(--text-muted)" }}>
-          Times shown in West Africa Time (WAT)
-        </span>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <label
-            style={{
-              display: "flex",
-              gap: 8,
-              alignItems: "center",
-              minHeight: 42,
-              padding: "0 16px",
-              borderRadius: 21,
-              background: "var(--surface)",
-              border: "1px solid var(--border)",
-              cursor: "pointer",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={streamableOnly}
-              onChange={(e) => setStreamableOnly(e.target.checked)}
-            />
-            <span>Streamable only</span>
-          </label>
-          <label
-            style={{
-              display: "flex",
-              gap: 8,
-              alignItems: "center",
-              minHeight: 42,
-              padding: "0 16px",
-              borderRadius: 21,
-              background: "var(--surface)",
-              border: "1px solid var(--border)",
-              cursor: "pointer",
-            }}
-          >
+      <div className="tl-filter-bar">
+        <div className="tl-pill-tabs" role="group" aria-label="Filter by status">
+          {(
+            [
+              ["all", "All"],
+              ["live", "Live"],
+              ["upcoming", "Upcoming"],
+              ["finished", "Results"],
+            ] as Array<[Filter, string]>
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={filter === value}
+              className="tl-pill-tab"
+              onClick={() => setFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="tl-filter-toggles">
+          <label className="tl-check-pill">
             <input
               type="checkbox"
               checked={hideScores}
@@ -195,180 +235,145 @@ export function FixturesClient({ initialMatches }: { initialMatches: FixtureItem
             />
             <span>Hide scores</span>
           </label>
+          <label className="tl-check-pill">
+            <Calendar size={16} aria-hidden="true" />
+            <input
+              type="date"
+              aria-label="Jump to a date"
+              value={selectedDay === "all" ? "" : selectedDay}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDay(e.target.value);
+              }}
+              className="tl-date-input"
+            />
+          </label>
         </div>
       </div>
 
-      {grouped.length === 0 ? (
-        <div className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <strong>No matches found for this date filter</strong>
-          <span style={{ color: "var(--text-muted)" }}>
-            Try selecting All 7d to view every live, upcoming, and finished fixture.
-          </span>
-          <div>
+      {groups.length === 0 ? (
+        <div className="tl-card tl-card-pad tl-empty">
+          <strong>No matches {filter === "all" ? "on this day" : `with status “${filter}”`}</strong>
+          <p>
+            Pick another day above, or switch the filter back to All. Fixtures are published by the data provider as
+            soon as they are scheduled.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
               className="tl-btn tl-btn-primary"
               onClick={() => {
-                setCustomDate("");
-                setSelectedDay("all");
-                setStreamableOnly(false);
+                setFilter("all");
+                setSelectedDay(initialDay);
               }}
             >
-              Reset filters
+              Reset
             </button>
+            <Link href="/live" className="tl-btn tl-btn-secondary">
+              See what is live
+            </Link>
           </div>
         </div>
       ) : (
-        grouped.map((g) => (
-          <section key={g.slug} className="tl-card" style={{ overflow: "hidden" }}>
-            <div
-              style={{
-                padding: "14px 20px",
-                borderBottom: "1px solid var(--border)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <Link
-                href={`/competitions/${g.slug}`}
-                style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text)" }}
-              >
-                <span className="tl-bar" style={{ height: 22 }} />
-                <h2 className="tl-h2" style={{ fontSize: 23 }}>
-                  {g.name}
-                </h2>
+        groups.map((group) => (
+          <section key={group.slug} className="tl-card tl-fixture-group">
+            <div className="tl-group-head">
+              <Link href={`/competitions/${group.slug}`} className="tl-group-title">
+                <span className="tl-bar" aria-hidden="true" />
+                <h2 className="tl-h2">{shortCompetitionName(group.name)}</h2>
               </Link>
-              <span style={{ fontSize: 13, color: "var(--text-subtle)" }}>
-                {g.games.length} matches
+              <span className="tl-group-count">
+                {group.games.length} {group.games.length === 1 ? "match" : "matches"}
               </span>
             </div>
 
-            {g.games.map((m) => {
-              const isLive = m.status === "live";
-              const isUpcoming = m.status === "upcoming";
-              const kickoffTime = new Intl.DateTimeFormat("en-NG", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: false,
-                timeZone: "Africa/Lagos",
-              }).format(new Date(m.kickoffIso));
-
-              const ctaLabel = isLive ? "Watch" : isUpcoming ? "Preview" : "Replay";
-              const ctaHref = isLive
-                ? `/watch/${m.id}`
-                : isUpcoming
-                ? `/match/${m.id}`
-                : `/watch/${m.id}`;
-
-              return (
-                <div
-                  key={m.id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: 12,
-                    alignItems: "center",
-                    padding: "12px 20px",
-                    borderBottom: "1px solid #1D2823",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 64,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 30,
-                      borderRadius: 15,
-                      background: isLive ? "var(--coral)" : "var(--surface-3)",
-                      color: isLive ? "#0B0F0E" : "var(--text)",
-                      fontWeight: 800,
-                      fontSize: 13,
-                    }}
-                  >
-                    {isLive ? m.liveMinute ?? "LIVE" : isUpcoming ? kickoffTime : "FT"}
-                  </span>
-
-                  <Link
-                    href={`/teams/${m.homeSlug}`}
-                    style={{
-                      flex: "1 1 140px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "flex-end",
-                      gap: 10,
-                      fontWeight: 600,
-                      color: "var(--text)",
-                    }}
-                  >
-                    <span>{m.homeName}</span>
-                    <ClubBadge name={m.homeName} shortCode={m.homeShort} logo={m.homeLogo} color={m.homeColor} size={26} />
-                  </Link>
-
-                  <strong
-                    style={{
-                      width: 64,
-                      textAlign: "center",
-                      fontFamily: "var(--font-display)",
-                      fontWeight: 800,
-                      fontSize: 25,
-                    }}
-                  >
-                    {isUpcoming
-                      ? "v"
-                      : hideScores
-                      ? "• – •"
-                      : `${m.homeScore ?? 0}–${m.awayScore ?? 0}`}
-                  </strong>
-
-                  <Link
-                    href={`/teams/${m.awaySlug}`}
-                    style={{
-                      flex: "1 1 140px",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      fontWeight: 600,
-                      color: "var(--text)",
-                    }}
-                  >
-                    <ClubBadge name={m.awayName} shortCode={m.awayShort} logo={m.awayLogo} color={m.awayColor} size={26} />
-                    <span>{m.awayName}</span>
-                  </Link>
-
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <Link
-                      href={ctaHref}
-                      className={isLive ? "tl-btn tl-btn-primary" : "tl-btn tl-btn-secondary"}
-                      style={{ minHeight: 40, padding: "0 18px", fontSize: 14 }}
-                    >
-                      {ctaLabel}
-                    </Link>
-                    <button
-                      type="button"
-                      aria-label={`Set reminder for ${m.homeName} v ${m.awayName}`}
-                      onClick={() =>
-                        openModal({
-                          type: "remind",
-                          matchId: m.id,
-                          title: `${m.homeName} v ${m.awayName}`,
-                          kickoffIso: m.kickoffIso,
-                          competition: m.competitionName,
-                        })
-                      }
-                      className="tl-icon-btn"
-                      style={{ width: 40, height: 40 }}
-                    >
-                      <Bell size={17} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {group.games.map((match) => (
+              <FixtureRow
+                key={match.id}
+                match={match}
+                hideScores={hideScores}
+                onRemind={() =>
+                  openModal({
+                    type: "remind",
+                    matchId: match.id,
+                    title: `${match.homeName} v ${match.awayName}`,
+                    kickoffIso: match.kickoffIso,
+                    competition: match.competitionName,
+                  })
+                }
+              />
+            ))}
           </section>
         ))
       )}
     </main>
+  );
+}
+
+function FixtureRow({
+  match,
+  hideScores,
+  onRemind,
+}: {
+  match: FixtureItem;
+  hideScores: boolean;
+  onRemind: () => void;
+}) {
+  const isLive = match.status === "live";
+  const isUpcoming = match.status === "upcoming";
+  const showScore = !hideScores && !isUpcoming;
+
+  const timeLabel = isLive ? match.liveMinute ?? "LIVE" : isUpcoming ? formatTime(match.kickoffIso) : "FT";
+
+  const primary = isUpcoming
+    ? { href: `/match/${match.id}`, label: "Preview" }
+    : { href: `/watch/${match.id}`, label: isLive && match.hasStream ? "Watch" : "Match centre" };
+
+  return (
+    <div className="tl-fixture-row">
+      <span className={isLive ? "tl-fixture-time tl-fixture-time-live" : "tl-fixture-time"}>{timeLabel}</span>
+
+      <div className="tl-fixture-teams">
+        <Link href={`/teams/${match.homeSlug}`} className="tl-fixture-team">
+          <ClubBadge
+            name={match.homeName}
+            shortCode={match.homeShort}
+            logo={match.homeLogo}
+            color={match.homeColor}
+            size={24}
+          />
+          <span className="tl-fixture-name">{match.homeName}</span>
+          <strong className="tl-fixture-score">{showScore ? match.homeScore ?? 0 : "–"}</strong>
+        </Link>
+
+        <Link href={`/teams/${match.awaySlug}`} className="tl-fixture-team">
+          <ClubBadge
+            name={match.awayName}
+            shortCode={match.awayShort}
+            logo={match.awayLogo}
+            color={match.awayColor}
+            size={24}
+          />
+          <span className="tl-fixture-name">{match.awayName}</span>
+          <strong className="tl-fixture-score">{showScore ? match.awayScore ?? 0 : "–"}</strong>
+        </Link>
+      </div>
+
+      <div className="tl-fixture-cta">
+        <Link
+          href={primary.href}
+          className={isLive ? "tl-btn tl-btn-primary tl-fixture-btn" : "tl-btn tl-btn-secondary tl-fixture-btn"}
+        >
+          {primary.label}
+        </Link>
+        <button
+          type="button"
+          aria-label={`Set a reminder for ${match.homeName} v ${match.awayName}`}
+          onClick={onRemind}
+          className="tl-icon-btn tl-fixture-bell"
+        >
+          <Bell size={16} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }

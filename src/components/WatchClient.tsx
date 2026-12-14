@@ -8,7 +8,8 @@ import type {
   SportScoreLineupPlayer,
   SportScoreStandingRow,
 } from "@/lib/football-api/sportscore";
-import { BroadcastPlayer, type TimelineMarker } from "./BroadcastPlayer";
+import { formatDateTime, formatTime, incidentMeta } from "@/lib/format";
+import { BroadcastPlayer } from "./BroadcastPlayer";
 import { LineupPitch } from "./LineupPitch";
 import { useApp } from "./AppProvider";
 
@@ -37,6 +38,7 @@ interface WatchClientProps {
     awayScore: number | null;
     status: string;
     liveMinute: string | null;
+    kickoffAt: string;
     competitionSlug: string;
     competitionName: string;
     venue: string | null;
@@ -44,6 +46,8 @@ interface WatchClientProps {
     rightsHolder: string;
     heroImage: string;
     streamEmbedUrl: string | null;
+    streamSource: string | null;
+    dataUpdatedAt: string;
   };
   incidents: SportScoreIncident[];
   stats: Array<{ name: string; home: string | number; away: string | number; pct: number }>;
@@ -64,6 +68,8 @@ interface WatchClientProps {
     homeScore: number | null;
     awayScore: number | null;
     liveMinute: string | null;
+    kickoffAt: string;
+    status: string;
   }>;
   initialTab?: string;
 }
@@ -85,13 +91,6 @@ export function WatchClient({
   const [sending, setSending] = useState(false);
 
   const { user, openModal, showToast } = useApp();
-
-  const markers: TimelineMarker[] = incidents.slice(0, 12).map((ev) => ({
-    min: `${ev.time}'`,
-    pct: Math.min(97, Math.max(4, (ev.time / 95) * 100)),
-    label: `${ev.type}: ${ev.player || (ev.side === "home" ? match.homeName : match.awayName)}`,
-    isGoal: Boolean(ev.is_goal),
-  }));
 
   async function handleSendChat(e: React.FormEvent) {
     e.preventDefault();
@@ -124,20 +123,22 @@ export function WatchClient({
     }
   }
 
-  const homeStanding = standingsRows.find((r) => r.team_slug === match.homeSlug);
-  const awayStanding = standingsRows.find((r) => r.team_slug === match.awaySlug);
+  const homeStanding = standingsRows.find((row) => row.team_slug === match.homeSlug);
+  const awayStanding = standingsRows.find((row) => row.team_slug === match.awaySlug);
+  const otherAreLive = otherLive.some((row) => row.status === "live");
 
   return (
     <main className="tl-main tl-watch-layout">
-      {/* Left main stream + Match Centre */}
       <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
         <BroadcastPlayer
           matchId={match.id}
           title={`${match.homeName} v ${match.awayName}`}
+          homeSlug={match.homeSlug}
           homeName={match.homeName}
           homeShort={match.homeShort}
           homeLogo={match.homeLogo}
           homeColor={match.homeColor}
+          awaySlug={match.awaySlug}
           awayName={match.awayName}
           awayShort={match.awayShort}
           awayLogo={match.awayLogo}
@@ -148,37 +149,29 @@ export function WatchClient({
           competitionName={match.competitionName}
           heroImage={match.heroImage}
           streamEmbedUrl={match.streamEmbedUrl}
+          status={match.status}
+          kickoffAt={match.kickoffAt}
           isReplay={match.status === "finished"}
-          markers={markers}
+          onOpenTab={setTab}
         />
 
-        {/* Match Header & Actions */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 14,
-          }}
-        >
-          <div>
-            <h1 className="tl-h1" style={{ fontSize: "clamp(1.75rem, 3vw, 2.35rem)" }}>
-              {match.homeName.toUpperCase()} v {match.awayName.toUpperCase()}
+        <div className="tl-match-head">
+          <div style={{ minWidth: 0 }}>
+            <h1 className="tl-h1" style={{ fontSize: "clamp(1.6rem, 3vw, 2.35rem)" }}>
+              {match.homeName} v {match.awayName}
             </h1>
             <span style={{ color: "var(--text-muted)", fontSize: 15 }}>
-              <Link href={`/competitions/${match.competitionSlug}`}>
-                {match.competitionName}
-              </Link>
+              <Link href={`/competitions/${match.competitionSlug}`}>{match.competitionName}</Link>
               {match.venue ? ` · ${match.venue}` : ""}
+              {match.status === "upcoming" ? ` · ${formatDateTime(match.kickoffAt)}` : ""}
             </span>
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <div className="tl-match-actions">
             <button
               type="button"
               className="tl-btn tl-btn-secondary"
-              style={{ minHeight: 42, padding: "0 16px" }}
+              style={{ minHeight: 44, padding: "0 16px" }}
               onClick={() =>
                 openModal({
                   type: "clip",
@@ -193,7 +186,7 @@ export function WatchClient({
             <button
               type="button"
               className="tl-btn tl-btn-secondary"
-              style={{ minHeight: 42, padding: "0 16px" }}
+              style={{ minHeight: 44, padding: "0 16px" }}
               onClick={() =>
                 openModal({
                   type: "share",
@@ -205,18 +198,14 @@ export function WatchClient({
               <Share2 size={16} aria-hidden="true" />
               Share
             </button>
-            <Link
-              href="/multiview"
-              className="tl-btn tl-btn-secondary"
-              style={{ minHeight: 42, padding: "0 16px" }}
-            >
+            <Link href="/multiview" className="tl-btn tl-btn-secondary" style={{ minHeight: 44, padding: "0 16px" }}>
               <LayoutGrid size={16} aria-hidden="true" />
               Multiview
             </Link>
             <button
               type="button"
               className="tl-btn tl-btn-ghost"
-              style={{ minHeight: 42, padding: "0 14px" }}
+              style={{ minHeight: 44, padding: "0 14px" }}
               onClick={() =>
                 openModal({
                   type: "report",
@@ -232,7 +221,6 @@ export function WatchClient({
           </div>
         </div>
 
-        {/* Match Centre Pill Tabs */}
         <div className="tl-pill-tabs" role="tablist" aria-label="Match centre">
           {tabs.map((t) => (
             <button
@@ -251,29 +239,23 @@ export function WatchClient({
         {tab === "Timeline" && (
           <div className="tl-card" style={{ padding: "8px 20px" }}>
             {incidents.length === 0 ? (
-              <p style={{ color: "var(--text-muted)" }}>
-                Match incidents (goals, cards, substitutions) will appear here live as they happen.
+              <p style={{ color: "var(--text-muted)", padding: "12px 0" }}>
+                {match.status === "upcoming"
+                  ? "Goals, cards and substitutions will appear here once the match kicks off."
+                  : "The data provider has not published incidents for this match."}
               </p>
             ) : (
               [...incidents].reverse().map((ev, idx) => {
-                const badgeColor = ev.is_goal
-                  ? "var(--lime)"
-                  : ev.type.toLowerCase().includes("red")
-                  ? "var(--coral)"
-                  : ev.is_card
-                  ? "var(--gold)"
-                  : "var(--sky)";
-                const badgeCode = ev.is_goal
-                  ? "G"
-                  : ev.type.toLowerCase().includes("red")
-                  ? "R"
-                  : ev.is_card
-                  ? "Y"
-                  : "S";
+                const meta = incidentMeta(ev.type, ev.is_goal, ev.is_card);
                 const teamName = ev.side === "home" ? match.homeName : match.awayName;
+                const score =
+                  typeof ev.home_score === "number" && typeof ev.away_score === "number"
+                    ? `${ev.home_score}–${ev.away_score}`
+                    : null;
+
                 return (
                   <div
-                    key={`${ev.time}-${idx}`}
+                    key={`${ev.time}-${ev.type}-${ev.player ?? ""}-${ev.side}-${idx}`}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -287,34 +269,34 @@ export function WatchClient({
                         fontFamily: "var(--font-display)",
                         fontSize: 22,
                         color: "var(--text-muted)",
-                        minWidth: 42,
+                        minWidth: 44,
+                        flexShrink: 0,
                       }}
                     >
                       {ev.time}&apos;
                     </strong>
                     <span
+                      aria-hidden="true"
                       style={{
-                        width: 28,
+                        width: meta.code.length > 1 ? 38 : 28,
                         height: 28,
                         borderRadius: 9,
-                        background: badgeColor,
+                        background: meta.color,
                         color: "#0B0F0E",
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
                         fontWeight: 800,
-                        fontSize: 13,
+                        fontSize: 11,
                         flexShrink: 0,
                       }}
                     >
-                      {badgeCode}
+                      {meta.code}
                     </span>
-                    <div style={{ display: "flex", flexDirection: "column" }}>
+                    <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                       <strong>
-                        {ev.type} · {teamName}
-                        {typeof ev.home_score === "number" && typeof ev.away_score === "number"
-                          ? ` (${ev.home_score}–${ev.away_score})`
-                          : ""}
+                        {meta.label} · {teamName}
+                        {score ? ` (${score})` : ""}
                       </strong>
                       {ev.player && (
                         <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
@@ -332,23 +314,33 @@ export function WatchClient({
 
         {tab === "Stats" && (
           <div className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-              <span style={{ color: "var(--sky)" }}>{match.homeName}</span>
-              <span style={{ color: "var(--gold)" }}>{match.awayName}</span>
-            </div>
-            {stats.map((s) => (
-              <div key={s.name}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                  <strong style={{ fontFamily: "var(--font-display)", fontSize: 21 }}>{s.home}</strong>
-                  <span style={{ color: "var(--text-muted)", fontSize: 14 }}>{s.name}</span>
-                  <strong style={{ fontFamily: "var(--font-display)", fontSize: 21 }}>{s.away}</strong>
+            {stats.length === 0 ? (
+              <p style={{ margin: 0, color: "var(--text-muted)" }}>
+                Match statistics are not available from the data provider for this fixture.
+              </p>
+            ) : (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, gap: 12 }}>
+                  <span style={{ color: "var(--sky)" }}>{match.homeName}</span>
+                  <span style={{ color: "var(--gold)", textAlign: "right" }}>{match.awayName}</span>
                 </div>
-                <div style={{ display: "flex", gap: 4, height: 8, marginTop: 6 }}>
-                  <span style={{ width: `${s.pct}%`, background: "var(--sky)", borderRadius: 4 }} />
-                  <span style={{ flex: 1, background: "var(--gold)", borderRadius: 4 }} />
-                </div>
-              </div>
-            ))}
+                {stats.map((stat) => (
+                  <div key={stat.name}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+                      <strong style={{ fontFamily: "var(--font-display)", fontSize: 21 }}>{stat.home}</strong>
+                      <span style={{ color: "var(--text-muted)", fontSize: 14, textAlign: "center" }}>
+                        {stat.name}
+                      </span>
+                      <strong style={{ fontFamily: "var(--font-display)", fontSize: 21 }}>{stat.away}</strong>
+                    </div>
+                    <div style={{ display: "flex", gap: 4, height: 8, marginTop: 6 }}>
+                      <span style={{ width: `${stat.pct}%`, background: "var(--sky)", borderRadius: 4 }} />
+                      <span style={{ flex: 1, background: "var(--gold)", borderRadius: 4 }} />
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         )}
 
@@ -370,28 +362,33 @@ export function WatchClient({
         {tab === "Table" && (
           <div className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <strong style={{ fontFamily: "var(--font-display)", fontSize: 24 }}>
-              LIVE STANDINGS SNAPSHOT
+              {match.competitionName.toUpperCase()} SNAPSHOT
             </strong>
             {homeStanding && (
-              <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 14px", borderRadius: 12, background: "var(--surface-2)" }}>
-                <span>#{homeStanding.pos} · {homeStanding.team}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 14px", borderRadius: 12, background: "var(--surface-2)" }}>
+                <span>
+                  #{homeStanding.pos} · {homeStanding.team}
+                </span>
                 <strong>{homeStanding.pts} pts</strong>
               </div>
             )}
             {awayStanding && (
-              <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 14px", borderRadius: 12, background: "var(--surface-2)" }}>
-                <span>#{awayStanding.pos} · {awayStanding.team}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 14px", borderRadius: 12, background: "var(--surface-2)" }}>
+                <span>
+                  #{awayStanding.pos} · {awayStanding.team}
+                </span>
                 <strong>{awayStanding.pts} pts</strong>
               </div>
             )}
             {!homeStanding && !awayStanding && (
               <span style={{ color: "var(--text-muted)" }}>
-                Open the competition page for the complete group and league standings.
+                No league table is published for this competition. Open the competition page for standings, scorers
+                and brackets where available.
               </span>
             )}
             <div>
               <Link href={`/competitions/${match.competitionSlug}`} className="tl-btn tl-btn-secondary">
-                Open full table
+                Open competition
               </Link>
             </div>
           </div>
@@ -403,26 +400,33 @@ export function WatchClient({
               <strong>Competition:</strong> {match.competitionName}
             </span>
             <span>
-              <strong>Venue:</strong> {match.venue ?? "Stadium TBA"}
+              <strong>Kick-off:</strong> {formatDateTime(match.kickoffAt)}
             </span>
             <span>
-              <strong>Referee:</strong> {match.referee ?? "Match Official Confirmed"}
+              <strong>Venue:</strong> {match.venue ?? "Not announced"}
             </span>
             <span>
-              <strong>Commentary:</strong> English, Pidgin, Hausa, Yoruba, Igbo, Crowd only
+              <strong>Referee:</strong> {match.referee ?? "Not announced"}
             </span>
-            <span style={{ color: "var(--text-muted)" }}>
-              Rights status: {match.rightsHolder}
+            <span>
+              <strong>Video:</strong>{" "}
+              {match.streamEmbedUrl
+                ? `Embedded feed via ${match.streamSource ?? "partner"}`
+                : "No live video for this fixture — follow the score and timeline"}
+            </span>
+            <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
+              Rights: {match.rightsHolder} · Data updated {formatDateTime(match.dataUpdatedAt)}
             </span>
           </div>
         )}
       </div>
 
-      {/* Right sidebar: Match Chat + Other Live Games */}
       <aside style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <section className="tl-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 className="tl-h2" style={{ fontSize: 23 }}>MATCH CHAT</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <h2 className="tl-h2" style={{ fontSize: 23 }}>
+              MATCH CHAT
+            </h2>
             <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {user ? `Signed in as ${user.displayName}` : "Read-only for guests"}
             </span>
@@ -440,12 +444,13 @@ export function WatchClient({
           >
             {chatList.length === 0 ? (
               <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
-                No messages yet — kick off the conversation!
+                No messages yet — kick off the conversation.
               </span>
             ) : (
               chatList.map((c) => (
                 <div key={c.id} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                   <span
+                    aria-hidden="true"
                     style={{
                       flex: "0 0 30px",
                       height: 30,
@@ -461,7 +466,7 @@ export function WatchClient({
                   >
                     {c.authorInitials}
                   </span>
-                  <div style={{ flex: 1, fontSize: 14, lineHeight: 1.35 }}>
+                  <div style={{ flex: 1, fontSize: 14, lineHeight: 1.35, minWidth: 0 }}>
                     <strong style={{ color: "#DDE5E1" }}>{c.authorName}</strong>
                     <br />
                     <span style={{ color: "var(--text-muted)" }}>{c.message}</span>
@@ -477,13 +482,7 @@ export function WatchClient({
                         matchId: match.id,
                       })
                     }
-                    style={{
-                      background: "none",
-                      border: 0,
-                      color: "var(--text-subtle)",
-                      cursor: "pointer",
-                      padding: 4,
-                    }}
+                    style={{ background: "none", border: 0, color: "var(--text-subtle)", cursor: "pointer", padding: 6 }}
                   >
                     <Flag size={13} aria-hidden="true" />
                   </button>
@@ -498,13 +497,15 @@ export function WatchClient({
                 type="text"
                 className="tl-input"
                 placeholder="Say something…"
+                aria-label="Chat message"
+                maxLength={280}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 style={{ minHeight: 44 }}
               />
               <button
                 type="submit"
-                disabled={sending}
+                disabled={sending || chatInput.trim() === ""}
                 className="tl-btn tl-btn-primary"
                 style={{ minHeight: 44, padding: "0 16px" }}
               >
@@ -523,9 +524,7 @@ export function WatchClient({
                 background: "#141B15",
               }}
             >
-              <span style={{ fontSize: 14 }}>
-                Create a free account to send messages and vote in polls.
-              </span>
+              <span style={{ fontSize: 14 }}>Create a free account to send messages and vote in polls.</span>
               <Link href="/auth" className="tl-btn tl-btn-primary" style={{ width: "100%" }}>
                 Join the chat
               </Link>
@@ -534,34 +533,45 @@ export function WatchClient({
         </section>
 
         <section className="tl-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 className="tl-h2" style={{ fontSize: 23 }}>OTHER LIVE GAMES</h2>
-          {otherLive.map((g) => (
-            <Link
-              key={g.id}
-              href={`/watch/${g.id}`}
-              className="tl-card-hover"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                minHeight: 48,
-                padding: "8px 14px",
-                borderRadius: 14,
-                background: "var(--surface-2)",
-                color: "var(--text)",
-              }}
-            >
-              <span style={{ fontSize: 14 }}>
-                <b style={{ color: "var(--coral)", marginRight: 6 }}>{g.liveMinute ?? "LIVE"}</b>
-                {g.homeName} v {g.awayName}
-              </span>
-              <b>
-                {g.homeScore ?? 0}–{g.awayScore ?? 0}
-              </b>
-            </Link>
-          ))}
+          <h2 className="tl-h2" style={{ fontSize: 23 }}>
+            {otherAreLive ? "OTHER LIVE GAMES" : "UP NEXT"}
+          </h2>
+          {otherLive.length === 0 ? (
+            <span style={{ color: "var(--text-muted)", fontSize: 14 }}>Nothing else scheduled right now.</span>
+          ) : (
+            otherLive.map((g) => (
+              <Link
+                key={g.id}
+                href={g.status === "upcoming" ? `/match/${g.id}` : `/watch/${g.id}`}
+                className="tl-card-hover"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 10,
+                  minHeight: 48,
+                  padding: "8px 14px",
+                  borderRadius: 14,
+                  background: "var(--surface-2)",
+                  color: "var(--text)",
+                }}
+              >
+                <span style={{ fontSize: 14, minWidth: 0 }}>
+                  {g.status === "live" ? (
+                    <b style={{ color: "var(--coral)", marginRight: 6 }}>{g.liveMinute ?? "LIVE"}</b>
+                  ) : null}
+                  {g.homeName} v {g.awayName}
+                </span>
+                <b style={{ flexShrink: 0 }}>
+                  {g.status === "upcoming"
+                    ? formatTime(g.kickoffAt)
+                    : `${g.homeScore ?? 0}–${g.awayScore ?? 0}`}
+                </b>
+              </Link>
+            ))
+          )}
           <Link href="/multiview" style={{ fontWeight: 700, fontSize: 14, paddingTop: 4 }}>
-            Watch together in multiview
+            Open multiview
           </Link>
         </section>
       </aside>

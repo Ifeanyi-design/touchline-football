@@ -292,6 +292,18 @@ export const MAJOR_COMPETITIONS: Array<{
 // Simple in-memory TTL cache to stay well under SportScore burst recommendations
 const cache = new Map<string, { expiresAt: number; value: unknown }>();
 
+/**
+ * Counts real network calls (cache hits are free) so the scheduler can budget
+ * against the free tier instead of discovering the limit by being blocked.
+ */
+let upstreamCalls = 0;
+
+export function takeUpstreamCallCount(): number {
+  const value = upstreamCalls;
+  upstreamCalls = 0;
+  return value;
+}
+
 async function fetchJson<T>(path: string, ttlSeconds = 60): Promise<T | null> {
   const sep = path.includes("?") ? "&" : "?";
   const url = `${SPORTSCORE_BASE}${path}${sep}src=${encodeURIComponent(APP_SRC)}`;
@@ -303,6 +315,7 @@ async function fetchJson<T>(path: string, ttlSeconds = 60): Promise<T | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
+    upstreamCalls += 1;
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {

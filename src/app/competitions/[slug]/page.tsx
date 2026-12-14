@@ -96,7 +96,8 @@ export default async function CompetitionDetailPage({
         kickoffIso: m.kickoffAt.toISOString(),
         competitionSlug: m.competitionSlug,
         competitionName: m.competitionName,
-        streamable: m.streamable,
+        hasStream: Boolean(m.streamEmbedUrl),
+        hasCoverage: m.streamable,
       }))}
       videos={compVideos}
     />

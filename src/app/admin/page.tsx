@@ -13,10 +13,13 @@ interface OverviewData {
     id: string;
     homeName: string;
     awayName: string;
-    streamHealth: string;
-    viewersCount: number;
-    bitrateMbps: string;
+    liveMinute: string | null;
+    streamHealth: string | null;
+    bitrateMbps: string | null;
+    streamEmbedUrl: string | null;
+    streamSource: string | null;
     rightsCleared: boolean;
+    updatedAt: string;
   }>;
   attention: Array<{
     id: number;
@@ -25,6 +28,20 @@ interface OverviewData {
     reason: string;
     status: string;
   }>;
+  sync: Array<{
+    job: string;
+    status: string | null;
+    lastFinishedAt: string | null;
+    durationMs: number | null;
+    error: string | null;
+  }>;
+  integrity: {
+    liveWithEmbed: number;
+    liveWithoutEmbed: number;
+    members: number;
+    staff: number;
+    suspended: number;
+  };
 }
 
 export default function AdminOverviewPage() {
@@ -116,40 +133,90 @@ export default function AdminOverviewPage() {
       </div>
 
       <section className="tl-card tl-card-pad">
-        <h2 className="tl-h2" style={{ fontSize: 24, marginBottom: 10 }}>LIVE STREAMS</h2>
-        <div className="tl-table-wrap" tabIndex={0} role="region" aria-label="Live stream health">
+        <h2 className="tl-h2" style={{ fontSize: 24, marginBottom: 4 }}>DATA PIPELINE</h2>
+        <p style={{ margin: "0 0 12px", color: "var(--text-muted)", fontSize: 14 }}>
+          When each sync job last completed. Scores run every minute while matches are in play.
+        </p>
+        <div className="tl-table-wrap" tabIndex={0} role="region" aria-label="Sync job status">
           <table className="tl-table">
             <thead>
               <tr>
-                <th>Match</th>
-                <th>Health</th>
-                <th>Viewers</th>
-                <th>Bitrate</th>
-                <th>Rights</th>
-                <th></th>
+                <th>Job</th>
+                <th>Status</th>
+                <th>Last finished</th>
+                <th>Duration</th>
+                <th>Detail</th>
               </tr>
             </thead>
             <tbody>
-              {(data?.streams ?? []).map((s) => (
-                <tr key={s.id}>
-                  <td>
-                    {s.homeName} v {s.awayName}
+              {(data?.sync ?? []).map((job) => (
+                <tr key={job.job}>
+                  <td style={{ textTransform: "capitalize", fontWeight: 600 }}>{job.job}</td>
+                  <td style={{ color: job.status === "ok" ? "var(--lime)" : job.status === "error" ? "var(--coral)" : "var(--gold)", fontWeight: 700 }}>
+                    {job.status ?? "never run"}
                   </td>
-                  <td style={{ color: s.streamHealth === "Good" ? "var(--lime)" : "var(--gold)", fontWeight: 700 }}>
-                    {s.streamHealth}
-                  </td>
-                  <td>{((s.viewersCount || 2400) / 1000).toFixed(1)}k</td>
-                  <td>{s.bitrateMbps}</td>
-                  <td>{s.rightsCleared ? "Cleared" : "Missing proof"}</td>
-                  <td>
-                    <Link href="/admin/matches">Manage</Link>
-                  </td>
+                  <td>{job.lastFinishedAt ? new Date(job.lastFinishedAt).toLocaleString() : "—"}</td>
+                  <td>{job.durationMs ? `${(job.durationMs / 1000).toFixed(1)}s` : "—"}</td>
+                  <td style={{ color: "var(--text-muted)", maxWidth: 280 }}>{job.error ?? "—"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+
+      <section className="tl-card tl-card-pad">
+        <h2 className="tl-h2" style={{ fontSize: 24, marginBottom: 10 }}>LIVE MATCHES</h2>
+        {(data?.streams ?? []).length === 0 ? (
+          <p style={{ margin: 0, color: "var(--text-muted)" }}>No matches are currently in play.</p>
+        ) : (
+          <div className="tl-table-wrap" tabIndex={0} role="region" aria-label="Live matches">
+            <table className="tl-table">
+              <thead>
+                <tr>
+                  <th>Match</th>
+                  <th>Minute</th>
+                  <th>Video</th>
+                  <th>Source</th>
+                  <th>Rights</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.streams ?? []).map((stream) => (
+                  <tr key={stream.id}>
+                    <td>
+                      {stream.homeName} v {stream.awayName}
+                    </td>
+                    <td>{stream.liveMinute ?? "—"}</td>
+                    <td style={{ color: stream.streamEmbedUrl ? "var(--lime)" : "var(--text-muted)" }}>
+                      {stream.streamEmbedUrl ? "Attached" : "None"}
+                    </td>
+                    <td style={{ color: "var(--text-muted)" }}>{stream.streamSource ?? "—"}</td>
+                    <td>{stream.rightsCleared ? "Cleared" : "Missing proof"}</td>
+                    <td>
+                      <Link href="/admin/matches">Manage</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {data?.integrity && (
+        <section className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <h2 className="tl-h2" style={{ fontSize: 24 }}>COVERAGE</h2>
+          <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
+            {data.integrity.liveWithEmbed} live {data.integrity.liveWithEmbed === 1 ? "match has" : "matches have"} a
+            video feed attached, {data.integrity.liveWithoutEmbed} do not.
+          </span>
+          <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
+            {data.integrity.members} members · {data.integrity.staff} staff · {data.integrity.suspended} suspended.
+          </span>
+        </section>
+      )}
 
       <section className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h2 className="tl-h2" style={{ fontSize: 24 }}>NEEDS ATTENTION</h2>

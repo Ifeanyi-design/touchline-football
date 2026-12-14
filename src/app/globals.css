@@ -869,3 +869,653 @@ dialog.tl-dialog::backdrop {
   border-color: var(--lime);
   color: var(--lime);
 }
+
+/* ==========================================================================
+   Shared page furniture
+   ========================================================================== */
+
+.tl-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tl-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tl-page-sub {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.tl-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.tl-empty p {
+  margin: 0;
+  color: var(--text-muted);
+  max-width: 60ch;
+}
+
+.tl-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Fixtures — day strip, filters and the match row
+   ========================================================================== */
+
+.tl-day-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.tl-day-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.tl-day-pill {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 74px;
+  min-height: 74px;
+  padding: 8px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.tl-day-pill:hover {
+  border-color: var(--border-strong);
+}
+
+.tl-day-pill[aria-selected="true"] {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #0b0f0e;
+}
+
+.tl-day-pill-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.85;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-day-pill-num {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.tl-day-pill-count {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+
+.tl-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tl-filter-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tl-check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tl-date-input {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+  min-height: 40px;
+}
+
+.tl-fixture-group {
+  overflow: hidden;
+}
+
+.tl-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tl-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  min-width: 0;
+}
+
+.tl-group-title:hover {
+  color: var(--lime);
+}
+
+.tl-group-title .tl-h2 {
+  font-size: 21px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-group-count {
+  font-size: 13px;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+
+.tl-fixture-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #1d2823;
+}
+
+.tl-fixture-row:last-child {
+  border-bottom: 0;
+}
+
+.tl-fixture-time {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 5px 0;
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+
+.tl-fixture-time-live {
+  background: var(--coral);
+  color: #0b0f0e;
+}
+
+.tl-fixture-teams {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tl-fixture-team {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
+  min-height: 28px;
+}
+
+.tl-fixture-team:hover {
+  color: var(--lime);
+}
+
+.tl-fixture-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-fixture-score {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  min-width: 18px;
+  text-align: right;
+}
+
+.tl-fixture-cta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tl-fixture-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+
+.tl-fixture-bell {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+}
+
+@media (max-width: 620px) {
+  .tl-fixture-row {
+    grid-template-columns: 54px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 11px 14px;
+  }
+  .tl-fixture-time {
+    font-size: 14px;
+  }
+  .tl-fixture-btn {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .tl-fixture-bell {
+    display: none;
+  }
+  .tl-day-pill {
+    min-width: 64px;
+    min-height: 68px;
+    padding: 6px 8px;
+  }
+  .tl-day-pill-num {
+    font-size: 20px;
+  }
+  .tl-group-head {
+    padding: 12px 14px;
+  }
+  .tl-group-title .tl-h2 {
+    font-size: 18px;
+  }
+}
+
+/* ==========================================================================
+   Match media panel
+   ========================================================================== */
+
+.tl-player {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #06090a;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+.tl-player-embed {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.tl-player-embed iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.tl-player-embed-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tl-player-embed-bar > * {
+  pointer-events: auto;
+}
+
+.tl-player-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 300px;
+  aspect-ratio: 16 / 9;
+  max-height: 560px;
+  padding: 18px;
+  background-size: cover;
+  background-position: center;
+}
+
+.tl-player-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tl-player-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  margin: auto 0;
+}
+
+.tl-scorebug {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(12px, 4vw, 28px);
+  padding: 10px 18px;
+  border-radius: 16px;
+  background: rgba(6, 9, 10, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+}
+
+.tl-scorebug-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+.tl-scorebug-team:hover {
+  color: var(--lime);
+}
+
+.tl-scorebug-score {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.tl-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(6, 9, 10, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.tl-countdown strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--lime);
+  letter-spacing: 0.04em;
+}
+
+.tl-player-note {
+  font-size: 13px;
+  color: #c9d3cf;
+  max-width: 52ch;
+  background: rgba(6, 9, 10, 0.6);
+  padding: 5px 12px;
+  border-radius: 10px;
+}
+
+.tl-player-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tl-player-actions .tl-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+@media (max-width: 620px) {
+  .tl-player-stage {
+    min-height: 240px;
+    aspect-ratio: auto;
+    padding: 14px;
+  }
+  .tl-scorebug {
+    gap: 12px;
+    padding: 8px 12px;
+  }
+  .tl-scorebug-team span {
+    display: none;
+  }
+  .tl-player-actions .tl-btn {
+    flex: 1 1 auto;
+  }
+}
+
+.tl-match-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.tl-match-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   Ticker — clip long competition names instead of breaking words
+   ========================================================================== */
+
+.tl-ticker-chip {
+  width: 210px;
+  min-width: 210px;
+}
+
+.tl-ticker-comp {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* ==========================================================================
+   Loading skeletons
+   ========================================================================== */
+
+.tl-skeleton {
+  border-radius: 14px;
+  background: linear-gradient(90deg, #131a18 25%, #18211e 37%, #131a18 63%);
+  background-size: 400% 100%;
+  animation: tl-shimmer 1.4s ease infinite;
+}
+
+@keyframes tl-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-skeleton {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Auth screens
+   ========================================================================== */
+
+.tl-auth-grid {
+  flex: 1;
+  width: 100%;
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 40px 28px 80px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.tl-auth-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 8px;
+}
+
+.tl-auth-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
+.tl-auth-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tl-auth-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(200, 242, 60, 0.16);
+  color: var(--lime);
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.tl-auth-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tl-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tl-auth-form .tl-h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tl-demo-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 900px) {
+  .tl-auth-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding: 24px 14px 108px;
+  }
+  .tl-auth-aside .tl-h1 {
+    font-size: 2rem;
+  }
+}
+
+/* ==========================================================================
+   Callouts
+   ========================================================================== */
+
+.tl-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: rgba(111, 183, 255, 0.08);
+  border: 1px solid rgba(111, 183, 255, 0.3);
+  color: #cfe3f8;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.tl-callout svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "MIGRATE_SOFT_FAIL=1 node scripts/migrate.mjs && next build",
+  "crons": [
+    {
+      "path": "/api/cron/sync",
+      "schedule": "0 5 * * *"
+    }
+  ]
+}

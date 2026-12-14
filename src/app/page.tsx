@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { asc, desc, eq } from "drizzle-orm";
-import { Bell, Play } from "lucide-react";
+import { Bell, Play, Radio } from "lucide-react";
 import { db } from "@/db";
 import { articles, matches, standingsCache, videos } from "@/db/schema";
 import type { SportScoreStandingRow } from "@/lib/football-api/sportscore";
@@ -8,19 +8,14 @@ import { ClubBadge } from "@/components/ClubBadge";
 import { CatchUpRail } from "@/components/CatchUpRail";
 import { StandingsTable } from "@/components/StandingsTable";
 import { getCurrentUser } from "@/lib/auth";
+import { ensureFreshData } from "@/lib/football-api/freshness";
+import { formatTime, shortCompetitionName } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-function formatWatTime(date: Date) {
-  return new Intl.DateTimeFormat("en-NG", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "Africa/Lagos",
-  }).format(date);
-}
-
 export default async function HomePage() {
+  ensureFreshData();
+
   const [user, liveRows, upcomingRows, finishedRows, clipRows, newsRows, [eplStandings]] =
     await Promise.all([
       getCurrentUser(),
@@ -28,7 +23,7 @@ export default async function HomePage() {
         .select()
         .from(matches)
         .where(eq(matches.status, "live"))
-        .orderBy(asc(matches.featuredRank))
+        .orderBy(asc(matches.featuredRank), asc(matches.kickoffAt))
         .limit(6),
       db
         .select()
@@ -52,77 +47,83 @@ export default async function HomePage() {
     ]);
 
   const hero = liveRows[0] ?? upcomingRows[0] ?? finishedRows[0];
-  const tickerMatches = [...liveRows.slice(0, 3), ...upcomingRows.slice(0, 2), ...finishedRows.slice(0, 1)];
+  const tickerMatches = [
+    ...liveRows.slice(0, 3),
+    ...upcomingRows.slice(0, 2),
+    ...finishedRows.slice(0, 1),
+  ];
   const eplTables = (eplStandings?.tablesJson ?? []) as Array<{ rows: SportScoreStandingRow[] }>;
   const tableRows = eplTables[0]?.rows ?? [];
 
   return (
     <main className="tl-main">
-      {/* Live Score Ticker */}
-      <section aria-label="Live scores ticker" className="tl-ticker">
-        {tickerMatches.map((m) => {
-          const isLive = m.status === "live";
-          const href = isLive
-            ? `/watch/${m.id}`
-            : m.status === "upcoming"
-            ? `/match/${m.id}`
-            : `/watch/${m.id}`;
-          return (
-            <Link key={m.id} href={href} className="tl-ticker-chip">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 800,
-                    letterSpacing: "0.04em",
-                    color: isLive ? "var(--coral)" : "var(--text-muted)",
-                  }}
-                >
-                  {isLive
-                    ? `LIVE ${m.liveMinute ?? ""}`
-                    : m.status === "upcoming"
-                    ? formatWatTime(m.kickoffAt)
-                    : "FULL TIME"}
-                </span>
-                <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>
-                  {m.competitionName.split(" ").slice(0, 2).join(" ")}
-                </span>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14, fontWeight: 600 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <ClubBadge name={m.homeName} shortCode={m.homeShort} logo={m.homeLogo} color={m.homeColor} size={20} />
-                  {m.homeShort}
-                </span>
-                <strong style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>
-                  {m.homeScore ?? "-"}
-                </strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14, fontWeight: 600 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  <ClubBadge name={m.awayName} shortCode={m.awayShort} logo={m.awayLogo} color={m.awayColor} size={20} />
-                  {m.awayShort}
-                </span>
-                <strong style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>
-                  {m.awayScore ?? "-"}
-                </strong>
-              </div>
-            </Link>
-          );
-        })}
-      </section>
+      <h1 className="tl-sr-only">Touchline — live football scores, fixtures and match centre</h1>
 
-      {/* Hero Live Match + Up Next Today */}
+      {tickerMatches.length > 0 && (
+        <section aria-label="Live scores ticker" className="tl-ticker">
+          {tickerMatches.map((m) => {
+            const isLive = m.status === "live";
+            const href = isLive
+              ? `/watch/${m.id}`
+              : m.status === "upcoming"
+                ? `/match/${m.id}`
+                : `/watch/${m.id}`;
+            return (
+              <Link key={m.id} href={href} className="tl-ticker-chip">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      letterSpacing: "0.04em",
+                      color: isLive ? "var(--coral)" : "var(--text-muted)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {isLive
+                      ? `LIVE ${m.liveMinute ?? ""}`
+                      : m.status === "upcoming"
+                        ? formatTime(m.kickoffAt)
+                        : "FULL TIME"}
+                  </span>
+                  <span className="tl-ticker-comp" style={{ fontSize: 11, color: "var(--text-subtle)" }}>
+                    {shortCompetitionName(m.competitionName)}
+                  </span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14, fontWeight: 600 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ClubBadge name={m.homeName} shortCode={m.homeShort} logo={m.homeLogo} color={m.homeColor} size={20} />
+                    {m.homeShort}
+                  </span>
+                  <strong style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>
+                    {m.homeScore ?? "-"}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14, fontWeight: 600 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <ClubBadge name={m.awayName} shortCode={m.awayShort} logo={m.awayLogo} color={m.awayColor} size={20} />
+                    {m.awayShort}
+                  </span>
+                  <strong style={{ fontFamily: "var(--font-display)", fontSize: 18 }}>
+                    {m.awayScore ?? "-"}
+                  </strong>
+                </div>
+              </Link>
+            );
+          })}
+        </section>
+      )}
+
       <section className="tl-hero-grid">
         {hero ? (
           <div
             className="tl-hero-card"
             style={{
               position: "relative",
-              minHeight: 420,
               borderRadius: 26,
               overflow: "hidden",
               border: "1px solid var(--border)",
-              backgroundImage: `linear-gradient(180deg, rgba(11,15,14,0.32) 0%, rgba(11,15,14,0.62) 45%, rgba(11,15,14,0.96) 100%), url(/images/hero-stadium.jpg)`,
+              backgroundImage: `linear-gradient(180deg, rgba(11,15,14,0.28) 0%, rgba(11,15,14,0.6) 45%, rgba(11,15,14,0.96) 100%), url(/images/hero-stadium.jpg)`,
               backgroundSize: "cover",
               backgroundPosition: "center",
               display: "flex",
@@ -136,14 +137,14 @@ export default async function HomePage() {
                 {hero.status === "live" && <span className="tl-live-dot" />}
                 {hero.status === "live"
                   ? `LIVE · ${hero.liveMinute ?? "ON AIR"}`
-                  : hero.competitionName}
+                  : hero.status === "upcoming"
+                    ? `${formatTime(hero.kickoffAt)} · UP NEXT`
+                    : "FULL TIME"}
               </span>
-              <span className="tl-pill tl-pill-free">
-                {hero.accessTier === "premium" ? "Premium" : "Free to watch"}
-              </span>
+              <span className="tl-pill tl-pill-free">{hero.competitionName}</span>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 20, alignItems: "center", textAlign: "center" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 18, alignItems: "center", textAlign: "center" }}>
               <div className="tl-hero-matchup">
                 <Link
                   href={`/teams/${hero.homeSlug}`}
@@ -154,24 +155,24 @@ export default async function HomePage() {
                     shortCode={hero.homeShort}
                     logo={hero.homeLogo}
                     color={hero.homeColor}
-                    size={72}
+                    size={64}
                     ring
                   />
-                  <strong style={{ fontSize: 17, lineHeight: 1.2 }}>{hero.homeName}</strong>
+                  <strong style={{ fontSize: 16, lineHeight: 1.2 }}>{hero.homeName}</strong>
                 </Link>
 
                 <div
                   style={{
                     fontFamily: "var(--font-display)",
                     fontWeight: 800,
-                    fontSize: "clamp(2.4rem, 6vw, 4.5rem)",
+                    fontSize: "clamp(2.2rem, 5.5vw, 4rem)",
                     lineHeight: 1,
                     letterSpacing: "0.04em",
                     textShadow: "0 4px 20px rgba(0,0,0,0.65)",
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {hero.homeScore ?? 0} – {hero.awayScore ?? 0}
+                  {hero.status === "upcoming" ? "v" : `${hero.homeScore ?? 0} – ${hero.awayScore ?? 0}`}
                 </div>
 
                 <Link
@@ -183,95 +184,113 @@ export default async function HomePage() {
                     shortCode={hero.awayShort}
                     logo={hero.awayLogo}
                     color={hero.awayColor}
-                    size={72}
+                    size={64}
                     ring
                   />
-                  <strong style={{ fontSize: 17, lineHeight: 1.2 }}>{hero.awayName}</strong>
+                  <strong style={{ fontSize: 16, lineHeight: 1.2 }}>{hero.awayName}</strong>
                 </Link>
               </div>
 
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center", alignItems: "center" }}>
-                <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>
-                  {hero.competitionName}
-                  {hero.round ? ` · ${hero.round}` : ""}
-                </span>
-                <Link href={`/watch/${hero.id}`} className="tl-btn tl-btn-primary">
-                  <Play size={17} fill="#0B0F0E" aria-hidden="true" />
-                  Watch live
-                </Link>
-                <Link href={`/watch/${hero.id}?from=kickoff`} className="tl-btn tl-btn-secondary">
-                  Start from kick-off
-                </Link>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "center", alignItems: "center" }}>
                 <Link
-                  href={`/watch/${hero.id}?tab=Stats`}
-                  style={{ color: "var(--text)", fontWeight: 600, padding: "0 8px" }}
+                  href={hero.status === "upcoming" ? `/match/${hero.id}` : `/watch/${hero.id}`}
+                  className="tl-btn tl-btn-primary"
                 >
-                  Match stats
+                  <Play size={17} fill="#0B0F0E" aria-hidden="true" />
+                  {hero.status === "upcoming" ? "Match preview" : hero.status === "live" ? "Match centre" : "Watch replay"}
+                </Link>
+                <Link href={`/watch/${hero.id}?tab=Stats`} className="tl-btn tl-btn-secondary">
+                  Stats &amp; timeline
                 </Link>
               </div>
+              <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
+                {hero.competitionName}
+                {hero.round ? ` · ${hero.round}` : ""}
+                {hero.venue ? ` · ${hero.venue}` : ""}
+              </span>
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div className="tl-card tl-card-pad tl-empty" style={{ justifyContent: "center", minHeight: 280 }}>
+            <strong style={{ fontFamily: "var(--font-display)", fontSize: 28 }}>
+              NO MATCHES SCHEDULED
+            </strong>
+            <p>
+              The data provider has no fixtures loaded yet. Run a sync from the staff console, or check back once the
+              next matchday is published.
+            </p>
+            <Link href="/fixtures" className="tl-btn tl-btn-primary">
+              Browse fixtures
+            </Link>
+          </div>
+        )}
 
         <aside className="tl-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <h2 className="tl-h2" style={{ fontSize: 24 }}>UP NEXT TODAY</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+            <h2 className="tl-h2" style={{ fontSize: 24 }}>
+              UP NEXT
+            </h2>
             <Link href="/fixtures" style={{ fontSize: 14, fontWeight: 700 }}>
               All fixtures
             </Link>
           </div>
-          {upcomingRows.slice(0, 4).map((m) => (
-            <Link
-              key={m.id}
-              href={`/match/${m.id}`}
-              className="tl-card-hover"
-              style={{
-                display: "flex",
-                gap: 12,
-                alignItems: "center",
-                padding: 12,
-                borderRadius: 16,
-                background: "var(--surface-2)",
-                color: "var(--text)",
-              }}
-            >
-              <span
+          {upcomingRows.length === 0 ? (
+            <span style={{ color: "var(--text-muted)", fontSize: 14 }}>
+              No upcoming fixtures are scheduled right now.
+            </span>
+          ) : (
+            upcomingRows.slice(0, 4).map((m) => (
+              <Link
+                key={m.id}
+                href={`/match/${m.id}`}
+                className="tl-card-hover"
                 style={{
                   display: "flex",
+                  gap: 12,
                   alignItems: "center",
-                  justifyContent: "center",
-                  width: 62,
-                  height: 46,
-                  borderRadius: 12,
-                  background: "var(--bg)",
-                  fontFamily: "var(--font-display)",
-                  fontWeight: 800,
-                  fontSize: 21,
-                  color: "var(--lime)",
-                  flexShrink: 0,
+                  padding: 12,
+                  borderRadius: 16,
+                  background: "var(--surface-2)",
+                  color: "var(--text)",
                 }}
               >
-                {formatWatTime(m.kickoffAt)}
-              </span>
-              <span style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-                <strong style={{ fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {m.homeName} v {m.awayName}
-                </strong>
-                <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                  {m.competitionName}
+                <span
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 62,
+                    height: 46,
+                    borderRadius: 12,
+                    background: "var(--bg)",
+                    fontFamily: "var(--font-display)",
+                    fontWeight: 800,
+                    fontSize: 21,
+                    color: "var(--lime)",
+                    flexShrink: 0,
+                  }}
+                >
+                  {formatTime(m.kickoffAt)}
                 </span>
-              </span>
-              <Bell size={18} color="#B9C5BF" aria-hidden="true" />
-            </Link>
-          ))}
+                <span style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+                  <strong style={{ fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {m.homeName} v {m.awayName}
+                  </strong>
+                  <span style={{ fontSize: 13, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {shortCompetitionName(m.competitionName)}
+                  </span>
+                </span>
+                <Bell size={18} color="#B9C5BF" aria-hidden="true" />
+              </Link>
+            ))
+          )}
         </aside>
       </section>
 
-      {/* LIVE NOW */}
       <section style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         <div className="tl-section-head">
           <div className="tl-section-title">
-            <span className="tl-bar tl-bar-coral" />
+            <span className="tl-bar tl-bar-coral" aria-hidden="true" />
             <h2 className="tl-h2">LIVE NOW</h2>
           </div>
           <Link href="/live" style={{ fontWeight: 700 }}>
@@ -279,65 +298,79 @@ export default async function HomePage() {
           </Link>
         </div>
 
-        <div className="tl-card-grid">
-          {liveRows.slice(0, 4).map((m) => (
-            <Link
-              key={m.id}
-              href={m.accessTier === "premium" && user?.plan !== "premium" ? "/plans" : `/watch/${m.id}`}
-              className="tl-card tl-card-hover"
-              style={{ overflow: "hidden", color: "var(--text)", display: "flex", flexDirection: "column" }}
-            >
-              <div
-                style={{
-                  position: "relative",
-                  height: 156,
-                  padding: 12,
-                  backgroundImage: `linear-gradient(180deg, rgba(11,15,14,0.2), rgba(11,15,14,0.88)), url(${m.heroImage})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                }}
+        {liveRows.length === 0 ? (
+          <div className="tl-card tl-card-pad tl-empty">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <Radio size={20} aria-hidden="true" color="var(--text-muted)" />
+              <strong>No matches are live right now</strong>
+            </div>
+            <p>
+              Live scores appear here the moment a match kicks off. In the meantime, the full schedule and latest
+              results are one tap away.
+            </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/fixtures" className="tl-btn tl-btn-primary">
+                Today&apos;s fixtures
+              </Link>
+              <Link href="/competitions" className="tl-btn tl-btn-secondary">
+                Browse competitions
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="tl-card-grid">
+            {liveRows.slice(0, 4).map((m) => (
+              <Link
+                key={m.id}
+                href={`/watch/${m.id}`}
+                className="tl-card tl-card-hover"
+                style={{ overflow: "hidden", color: "var(--text)", display: "flex", flexDirection: "column" }}
               >
-                <span className="tl-pill tl-pill-live">
-                  LIVE {m.liveMinute ?? ""}
-                </span>
-                <span className={m.accessTier === "premium" ? "tl-pill tl-pill-premium" : "tl-pill tl-pill-free"}>
-                  {m.accessTier === "premium"
-                    ? "Premium"
-                    : `${((m.viewersCount || 4200) / 1000).toFixed(1)}k watching`}
-                </span>
-                <span
+                <div
                   style={{
-                    position: "absolute",
-                    left: 14,
-                    bottom: 10,
-                    fontFamily: "var(--font-display)",
-                    fontWeight: 800,
-                    fontSize: 32,
+                    position: "relative",
+                    height: 156,
+                    padding: 12,
+                    backgroundImage: `linear-gradient(180deg, rgba(11,15,14,0.2), rgba(11,15,14,0.88)), url(${m.heroImage})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 8,
                   }}
                 >
-                  {m.homeScore ?? 0} – {m.awayScore ?? 0}
-                </span>
-              </div>
-              <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 4 }}>
-                <strong style={{ fontSize: 16 }}>
-                  {m.homeName} v {m.awayName}
-                </strong>
-                <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                  {m.competitionName}
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
+                  <span className="tl-pill tl-pill-live">LIVE {m.liveMinute ?? ""}</span>
+                  <span className="tl-pill tl-pill-free">{shortCompetitionName(m.competitionName)}</span>
+                  <span
+                    style={{
+                      position: "absolute",
+                      left: 14,
+                      bottom: 10,
+                      fontFamily: "var(--font-display)",
+                      fontWeight: 800,
+                      fontSize: 32,
+                    }}
+                  >
+                    {m.homeScore ?? 0} – {m.awayScore ?? 0}
+                  </span>
+                </div>
+                <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <strong style={{ fontSize: 16 }}>
+                    {m.homeName} v {m.awayName}
+                  </strong>
+                  <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                    {m.streamEmbedUrl ? "Video available" : "Score and match centre"}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* CATCH UP (Spoiler-free aware) */}
       <CatchUpRail items={clipRows} />
 
-      {/* Standings + Latest News Split */}
       <section className="tl-split-grid">
         <StandingsTable
           title="ENGLISH PREMIER LEAGUE TABLE"
@@ -347,8 +380,10 @@ export default async function HomePage() {
         />
 
         <div className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <h2 className="tl-h2" style={{ fontSize: 26 }}>LATEST NEWS</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+            <h2 className="tl-h2" style={{ fontSize: 26 }}>
+              LATEST NEWS
+            </h2>
             <Link href="/news" style={{ fontSize: 14, fontWeight: 700 }}>
               All news
             </Link>
@@ -377,7 +412,7 @@ export default async function HomePage() {
                   backgroundPosition: "center",
                 }}
               />
-              <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
                 <strong style={{ fontSize: 15, lineHeight: 1.28 }}>{n.title}</strong>
                 <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
                   {n.tag} · {n.readTime}
@@ -388,7 +423,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* MAKE IT YOUR TOUCHLINE Banner */}
       <section
         style={{
           borderRadius: 24,
@@ -412,29 +446,31 @@ export default async function HomePage() {
               : "Keep watching as a guest any time. A free account adds these extras."}
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {["Goal alerts", "Follow clubs", "Chat and polls", "Multiview", "Watch history"].map(
-              (perk) => (
-                <span
-                  key={perk}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    minHeight: 36,
-                    padding: "0 14px",
-                    borderRadius: 18,
-                    background: "rgba(11,15,14,0.55)",
-                    border: "1px solid #4C7A36",
-                    fontSize: 14,
-                    fontWeight: 600,
-                  }}
-                >
-                  {perk}
-                </span>
-              )
-            )}
+            {["Goal alerts", "Follow clubs", "Chat and polls", "Multiview", "Watch history"].map((perk) => (
+              <span
+                key={perk}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  minHeight: 36,
+                  padding: "0 14px",
+                  borderRadius: 18,
+                  background: "rgba(11,15,14,0.55)",
+                  border: "1px solid #4C7A36",
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                {perk}
+              </span>
+            ))}
           </div>
         </div>
-        <Link href={user ? "/my-touchline" : "/auth"} className="tl-btn tl-btn-primary" style={{ minHeight: 54, padding: "0 30px" }}>
+        <Link
+          href={user ? "/my-touchline" : "/auth"}
+          className="tl-btn tl-btn-primary"
+          style={{ minHeight: 54, padding: "0 30px" }}
+        >
           {user ? "Open My Touchline" : "Create free account"}
         </Link>
       </section>

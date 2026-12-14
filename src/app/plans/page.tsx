@@ -3,37 +3,46 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CheckCircle2, Info } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
+
+const PREMIUM_PRICE = "₦3,500 / month";
 
 export default function PlansPage() {
   const router = useRouter();
   const { user, refreshUser, showToast } = useApp();
-  const [payMethod, setPayMethod] = useState("Card");
-  const [promo, setPromo] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
-  const discount = promo.trim().toUpperCase() === "TOUCH10" ? 350 : 0;
-  const total = 3500 - discount;
-
-  async function handleCheckout(e: React.FormEvent) {
+  async function requestPremium(e: React.FormEvent) {
     e.preventDefault();
+    setError("");
+    setMessage("");
+
     if (!user) {
-      showToast("Create a free account first to activate Premium", "sky");
-      router.push("/auth");
+      showToast("Create a free account first", "sky");
+      router.push("/auth?mode=register");
       return;
     }
+
     setBusy(true);
     try {
-      const res = await fetch("/api/user/settings", {
-        method: "PATCH",
+      const res = await fetch("/api/plans/request", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan: "premium" }),
+        body: JSON.stringify({ plan: "premium", note }),
       });
-      if (res.ok) {
-        await refreshUser();
-        showToast("Welcome to Touchline Premium! 4-game Multiview unlocked.");
-        router.push("/multiview");
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Could not send the request.");
+        return;
       }
+      setMessage(json.message);
+      await refreshUser();
+    } catch {
+      setError("Network error. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -42,41 +51,39 @@ export default function PlansPage() {
   const plans = [
     {
       name: "Guest",
-      price: "₦0 · no account",
-      perks: [
-        "Free live matches",
-        "Highlights and replays",
-        "Scores, tables and news",
-        "Read the match chat",
-      ],
-      cta: "Start watching",
-      href: "/live",
+      price: "₦0",
+      note: "No account needed",
+      perks: ["Scores, fixtures and tables", "Match timeline and stats", "Highlights and news", "Read match chat"],
+      cta: "Browse as a guest",
+      href: "/fixtures",
       highlight: false,
     },
     {
       name: "Free account",
       price: "₦0",
+      note: "Email and password",
       perks: [
         "Everything for guests",
-        "Follow clubs and get alerts",
-        "Chat, polls and comments",
-        "History, saves and 2-game multiview",
+        "Follow clubs and get goal alerts",
+        "Kick-off reminders",
+        "Chat, polls, saved items and history",
       ],
-      cta: user ? "Active" : "Create account",
-      href: user ? "/my-touchline" : "/auth",
+      cta: user ? "Active on this account" : "Create account",
+      href: user ? "/my-touchline" : "/auth?mode=register",
       highlight: false,
     },
     {
       name: "Premium",
-      price: "₦3,500 / month",
+      price: PREMIUM_PRICE,
+      note: "Request access",
       perks: [
-        "Premium matches",
-        "4-game multiview",
-        "Full HD 1080p streams",
-        "Full-match archive & priority feeds",
+        "Everything in the free account",
+        "Premium match access where rights allow",
+        "Four-game multiview",
+        "Full-match archive",
       ],
-      cta: user?.plan === "premium" ? "Current plan" : "Go Premium below",
-      href: "#checkout",
+      cta: user?.plan === "premium" ? "Active on this account" : "Request Premium",
+      href: "#request",
       highlight: true,
     },
   ];
@@ -85,95 +92,94 @@ export default function PlansPage() {
     <main className="tl-main" style={{ maxWidth: 1100 }}>
       <h1 className="tl-h1">CHOOSE HOW YOU WATCH</h1>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 16 }}>
-        {plans.map((p) => (
+      <div className="tl-callout">
+        <Info size={18} aria-hidden="true" />
+        <span>
+          Billing is not connected yet. Premium requests are queued for staff and activated manually — nothing is
+          charged and no card details are collected on this page.
+        </span>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(270px, 100%), 1fr))", gap: 16 }}>
+        {plans.map((plan) => (
           <section
-            key={p.name}
+            key={plan.name}
             className="tl-card"
             style={{
               padding: 24,
-              border: `2px solid ${p.highlight ? "var(--lime)" : "var(--border)"}`,
+              border: `2px solid ${plan.highlight ? "var(--lime)" : "var(--border)"}`,
               display: "flex",
               flexDirection: "column",
               gap: 12,
             }}
           >
-            <h2 className="tl-h2" style={{ fontSize: 28 }}>{p.name}</h2>
-            <strong style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: 36, color: "var(--lime)" }}>
-              {p.price}
+            <div>
+              <h2 className="tl-h2" style={{ fontSize: 28 }}>
+                {plan.name}
+              </h2>
+              <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{plan.note}</span>
+            </div>
+            <strong style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: 34, color: "var(--lime)" }}>
+              {plan.price}
             </strong>
-            {p.perks.map((k) => (
-              <span key={k} style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-                {k}
-              </span>
-            ))}
-            <Link href={p.href} className="tl-btn tl-btn-primary" style={{ marginTop: "auto" }}>
-              {p.cta}
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+              {plan.perks.map((perk) => (
+                <li key={perk} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 15 }}>
+                  <CheckCircle2 size={16} aria-hidden="true" color="var(--lime)" style={{ marginTop: 3, flexShrink: 0 }} />
+                  <span>{perk}</span>
+                </li>
+              ))}
+            </ul>
+            <Link href={plan.href} className="tl-btn tl-btn-primary" style={{ marginTop: "auto" }}>
+              {plan.cta}
             </Link>
           </section>
         ))}
       </div>
 
-      <section id="checkout" style={{ display: "flex", flexWrap: "wrap", gap: 20 }}>
-        <form
-          onSubmit={handleCheckout}
-          className="tl-card"
-          style={{ flex: "999 1 480px", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}
-        >
-          <h2 className="tl-h2" style={{ fontSize: 28 }}>CHECKOUT</h2>
-          <fieldset
-            style={{
-              border: "1px solid var(--border-strong)",
-              borderRadius: 14,
-              padding: "10px 16px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
-            <legend style={{ padding: "0 6px", fontWeight: 600 }}>Pay with</legend>
-            {["Card", "Bank transfer", "USSD or mobile money"].map((method) => (
-              <label key={method} style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 42, cursor: "pointer" }}>
-                <input
-                  type="radio"
-                  name="pay"
-                  checked={payMethod === method}
-                  onChange={() => setPayMethod(method)}
-                />
-                <span>{method}</span>
-              </label>
-            ))}
-          </fieldset>
+      <section id="request" className="tl-card tl-card-pad" style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 620 }}>
+        <h2 className="tl-h2" style={{ fontSize: 26 }}>
+          REQUEST PREMIUM
+        </h2>
 
-          <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
-            Demo checkout activates Touchline Premium immediately on your PostgreSQL account without charging a card.
+        {user?.plan === "premium" ? (
+          <p style={{ margin: 0, color: "var(--text-muted)" }}>
+            Premium is already active on {user.email}. Manage it from{" "}
+            <Link href="/settings">settings</Link>.
           </p>
-
-          <label className="tl-label">
-            Promo code (try TOUCH10)
-            <input
-              type="text"
-              className="tl-input"
-              value={promo}
-              onChange={(e) => setPromo(e.target.value)}
-              placeholder="Optional promo code"
-            />
-          </label>
-
-          <button type="submit" disabled={busy} className="tl-btn tl-btn-primary" style={{ minHeight: 50 }}>
-            {busy ? "Activating Premium…" : `Activate Premium (${payMethod})`}
-          </button>
-        </form>
-
-        <aside className="tl-card" style={{ flex: "1 1 280px", padding: 24, alignSelf: "start", display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 className="tl-h2" style={{ fontSize: 24 }}>ORDER</h2>
-          <p style={{ margin: 0 }}>Premium, monthly: ₦3,500</p>
-          {discount > 0 && <p style={{ margin: 0, color: "var(--lime)" }}>Promo discount: -₦{discount}</p>}
-          <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
-            Renews every month. Cancel any time in Settings.
-          </p>
-          <strong style={{ fontSize: 20, marginTop: 6 }}>Total today: ₦{total.toLocaleString()}</strong>
-        </aside>
+        ) : (
+          <form onSubmit={requestPremium} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
+              Tell us which matches you are after. Requests are reviewed by staff; you will get a notification when the
+              plan changes.
+            </p>
+            <label className="tl-label">
+              Note (optional)
+              <textarea
+                className="tl-textarea"
+                maxLength={500}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="e.g. Champions League nights and the derby"
+              />
+            </label>
+            {error && (
+              <span role="alert" style={{ color: "var(--coral-soft)", fontSize: 14 }}>
+                {error}
+              </span>
+            )}
+            {message && (
+              <span role="status" style={{ color: "var(--lime)", fontSize: 14, fontWeight: 600 }}>
+                {message}
+              </span>
+            )}
+            <div>
+              <button type="submit" disabled={busy} className="tl-btn tl-btn-primary" style={{ minHeight: 48 }}>
+                {busy ? "Sending…" : user ? "Send request" : "Create an account first"}
+              </button>
+            </div>
+          </form>
+        )}
       </section>
     </main>
   );

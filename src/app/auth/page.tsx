@@ -1,16 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { UserPlus } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { KeyRound, LogIn, UserPlus } from "lucide-react";
 import { useApp } from "@/components/AppProvider";
 
-export default function AuthPage() {
+type Mode = "login" | "register" | "reset";
+
+function AuthScreen() {
   const router = useRouter();
+  const params = useSearchParams();
   const { refreshUser, showToast } = useApp();
 
-  // Register state
+  const initialMode = ((): Mode => {
+    const requested = params.get("mode");
+    if (requested === "register" || requested === "reset" || requested === "login") return requested;
+    return params.get("token") ? "reset" : "login";
+  })();
+
+  const [mode, setMode] = useState<Mode>(initialMode);
+
+  // Register
   const [regName, setRegName] = useState("");
   const [regEmail, setRegEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
@@ -18,17 +29,20 @@ export default function AuthPage() {
   const [regError, setRegError] = useState("");
   const [regBusy, setRegBusy] = useState(false);
 
-  // Login state
+  // Login
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
 
-  // Verify / Reset state
-  const [verifyCode, setVerifyCode] = useState("");
+  // Reset
   const [resetEmail, setResetEmail] = useState("");
-  const [resetNewPass, setResetNewPass] = useState("");
+  const [resetToken, setResetToken] = useState(params.get("token") ?? "");
+  const [resetPassword, setResetPassword] = useState("");
   const [resetMessage, setResetMessage] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [devLink, setDevLink] = useState("");
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
@@ -42,20 +56,18 @@ export default function AuthPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          displayName: regName,
-          email: regEmail,
-          password: regPassword,
-        }),
+        body: JSON.stringify({ displayName: regName, email: regEmail, password: regPassword }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setRegError(json.error ?? "Could not create account.");
+        setRegError(json.error ?? "Could not create the account.");
         return;
       }
       await refreshUser();
-      showToast("Account created! Let's pick your clubs.");
+      showToast("Account created — pick your clubs next.");
       router.push("/onboarding");
+    } catch {
+      setRegError("Network error. Please try again.");
     } finally {
       setRegBusy(false);
     }
@@ -79,6 +91,8 @@ export default function AuthPage() {
       await refreshUser();
       showToast(`Welcome back, ${json.user.displayName}`);
       router.push(json.user.role === "admin" ? "/admin" : "/my-touchline");
+    } catch {
+      setLoginError("Network error. Please try again.");
     } finally {
       setLoginBusy(false);
     }
@@ -101,321 +115,371 @@ export default function AuthPage() {
         showToast(`Signed in as ${json.user.displayName}`);
         router.push(json.user.role === "admin" ? "/admin" : "/my-touchline");
       } else {
-        setLoginError(json.error ?? "Demo login failed");
+        setLoginError(json.error ?? "Demo sign-in failed.");
       }
     } finally {
       setLoginBusy(false);
     }
   }
 
-  async function handleReset(withPassword: boolean) {
+  async function requestReset(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError("");
     setResetMessage("");
-    const res = await fetch("/api/auth/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: resetEmail,
-        newPassword: withPassword ? resetNewPass : undefined,
-      }),
-    });
-    const json = await res.json();
-    setResetMessage(json.message ?? json.error ?? "Updated");
+    setDevLink("");
+    setResetBusy(true);
+    try {
+      const res = await fetch("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: resetEmail }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setResetError(json.error ?? "Could not start the reset.");
+        return;
+      }
+      setResetMessage(json.message);
+      if (json.devResetUrl) setDevLink(json.devResetUrl);
+      if (json.emailDelivered === false && !json.devResetUrl) {
+        setResetError(
+          "Email delivery is not configured on this deployment, so no message was sent. Ask an administrator to reset it for you."
+        );
+      }
+    } catch {
+      setResetError("Network error. Please try again.");
+    } finally {
+      setResetBusy(false);
+    }
   }
 
+  async function confirmReset(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError("");
+    setResetMessage("");
+    setResetBusy(true);
+    try {
+      const res = await fetch("/api/auth/reset", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: resetToken, newPassword: resetPassword }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setResetError(json.error ?? "Could not update the password.");
+        return;
+      }
+      setResetMessage(json.message);
+      setResetPassword("");
+      setResetToken("");
+      showToast("Password updated — sign in with the new one.");
+      setMode("login");
+    } catch {
+      setResetError("Network error. Please try again.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  const alertStyle: React.CSSProperties = {
+    padding: "10px 14px",
+    borderRadius: 12,
+    background: "rgba(255,107,74,0.12)",
+    color: "#FFB4A3",
+    fontSize: 14,
+  };
+
   return (
-    <main
-      className="tl-main"
-      style={{
-        maxWidth: 1080,
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-        gap: 24,
-      }}
-    >
-      {/* Create Free Account */}
-      <form
-        onSubmit={handleRegister}
-        className="tl-card"
-        style={{
-          padding: 30,
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        <span style={{ position: "absolute", top: 0, left: 0, right: 0, height: 5, background: "var(--lime)" }} />
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 14,
-              background: "var(--lime)",
-              color: "#0B0F0E",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <UserPlus size={22} aria-hidden="true" />
-          </span>
-          <h1 className="tl-h1" style={{ fontSize: 34 }}>CREATE FREE ACCOUNT</h1>
-        </div>
-        <p style={{ margin: 0, color: "var(--text-muted)" }}>
-          Goal alerts, followed clubs, multiview and chat. Takes under a minute.
+    <main className="tl-auth-grid">
+      <section className="tl-auth-aside">
+        <h1 className="tl-h1" style={{ fontSize: "clamp(2rem, 4vw, 3rem)" }}>
+          ONE ACCOUNT. EVERY MATCH.
+        </h1>
+        <p style={{ color: "var(--text-muted)", margin: 0, fontSize: 17 }}>
+          Follow clubs, get goal alerts, set kick-off reminders and keep a watch history across every competition.
         </p>
-
-        <label className="tl-label">
-          Display name
-          <input
-            type="text"
-            required
-            className="tl-input"
-            value={regName}
-            onChange={(e) => setRegName(e.target.value)}
-            placeholder="e.g. Chinedu"
-          />
-        </label>
-
-        <label className="tl-label">
-          Email address
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            className="tl-input"
-            value={regEmail}
-            onChange={(e) => setRegEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-        </label>
-
-        <label className="tl-label">
-          Password (at least 8 characters)
-          <input
-            type="password"
-            required
-            minLength={8}
-            autoComplete="new-password"
-            className="tl-input"
-            value={regPassword}
-            onChange={(e) => setRegPassword(e.target.value)}
-          />
-        </label>
-
-        <label style={{ display: "flex", gap: 12, alignItems: "center", minHeight: 40, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={regTerms}
-            onChange={(e) => setRegTerms(e.target.checked)}
-            style={{ width: 20, height: 20 }}
-          />
-          <span>
-            I accept the <Link href="/legal?tab=Terms">terms and privacy policy</Link>
-          </span>
-        </label>
-
-        {regError && (
-          <span
-            role="alert"
-            style={{
-              padding: "10px 14px",
-              borderRadius: 12,
-              background: "rgba(255,107,74,0.12)",
-              color: "#FFB4A3",
-              fontSize: 14,
-            }}
-          >
-            {regError}
-          </span>
-        )}
-
-        <button type="submit" disabled={regBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
-          {regBusy ? "Creating account…" : "Create account"}
-        </button>
-        <Link href="/" style={{ textAlign: "center", fontWeight: 600 }}>
-          Keep watching as a guest
+        <ul className="tl-auth-list">
+          {[
+            "Goal alerts for the clubs you follow",
+            "Kick-off reminders in your time zone",
+            "Live match chat and fan polls",
+            "Saved highlights and watch history",
+          ].map((item) => (
+            <li key={item}>
+              <span className="tl-auth-tick" aria-hidden="true">
+                ✓
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
+        <Link href="/fixtures" className="tl-btn tl-btn-secondary" style={{ alignSelf: "flex-start" }}>
+          Browse fixtures as a guest
         </Link>
-      </form>
+      </section>
 
-      {/* Log in & Verify */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-        <form onSubmit={handleLogin} className="tl-card" style={{ padding: 30, display: "flex", flexDirection: "column", gap: 16 }}>
-          <h2 className="tl-h2" style={{ fontSize: 34 }}>LOG IN</h2>
-
-          <label className="tl-label">
-            Email address
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              className="tl-input"
-              value={loginEmail}
-              onChange={(e) => setLoginEmail(e.target.value)}
-            />
-          </label>
-
-          <label className="tl-label">
-            Password
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              aria-invalid={Boolean(loginError)}
-              className="tl-input"
-              value={loginPassword}
-              onChange={(e) => setLoginPassword(e.target.value)}
-            />
-          </label>
-
-          {loginError && (
-            <span
-              role="alert"
-              style={{
-                padding: "10px 14px",
-                borderRadius: 12,
-                background: "rgba(255,107,74,0.12)",
-                color: "#FFB4A3",
-                fontSize: 14,
+      <section className="tl-auth-panel">
+        <div className="tl-pill-tabs" role="tablist" aria-label="Account action">
+          {(
+            [
+              ["login", "Log in"],
+              ["register", "Create account"],
+              ["reset", "Reset password"],
+            ] as Array<[Mode, string]>
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              className="tl-pill-tab"
+              onClick={() => {
+                setMode(value);
+                setResetError("");
+                setResetMessage("");
               }}
             >
-              {loginError}
-            </span>
-          )}
-
-          <button type="submit" disabled={loginBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
-            {loginBusy ? "Logging in…" : "Log in"}
-          </button>
-
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 14,
-              background: "var(--surface-2)",
-              border: "1px solid var(--border)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-            }}
-          >
-            <span style={{ fontSize: 13, color: "var(--text-muted)", fontWeight: 600 }}>
-              Quick demo accounts:
-            </span>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
-                type="button"
-                className="tl-btn tl-btn-secondary"
-                style={{ minHeight: 38, padding: "0 14px", fontSize: 13 }}
-                onClick={() => fillAndLogin("ifeanyi@touchline.tv", "touchline123")}
-              >
-                Member (Ifeanyi)
-              </button>
-              <button
-                type="button"
-                className="tl-btn tl-btn-secondary"
-                style={{ minHeight: 38, padding: "0 14px", fontSize: 13, borderColor: "var(--gold)", color: "var(--gold)" }}
-                onClick={() => fillAndLogin("admin@touchline.tv", "admin123")}
-              >
-                Staff Admin
-              </button>
-            </div>
-          </div>
-        </form>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            showToast("Verification code confirmed");
-            router.push("/onboarding");
-          }}
-          className="tl-card"
-          style={{ padding: 28, display: "flex", flexDirection: "column", gap: 14 }}
-        >
-          <h2 className="tl-h2" style={{ fontSize: 28 }}>VERIFY IT&apos;S YOU</h2>
-          <p style={{ margin: 0, color: "var(--text-muted)" }}>
-            Enter the 6-digit code if requested for sensitive changes.
-          </p>
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="000000"
-            className="tl-input"
-            value={verifyCode}
-            onChange={(e) => setVerifyCode(e.target.value)}
-            style={{
-              minHeight: 62,
-              textAlign: "center",
-              fontFamily: "var(--font-display)",
-              fontWeight: 800,
-              fontSize: 32,
-              letterSpacing: "0.4em",
-            }}
-          />
-          <button type="submit" className="tl-btn tl-btn-secondary">
-            Verify
-          </button>
-        </form>
-      </div>
-
-      {/* Reset Password */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleReset(true);
-        }}
-        className="tl-card"
-        style={{
-          gridColumn: "1 / -1",
-          padding: 28,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "16px 20px",
-          alignItems: "flex-end",
-        }}
-      >
-        <div style={{ flex: "1 1 260px" }}>
-          <h2 className="tl-h2" style={{ fontSize: 28 }}>RESET PASSWORD</h2>
-          <p style={{ margin: "4px 0 0", color: "var(--text-muted)" }}>
-            Enter your account email and a new password to update credentials.
-          </p>
+              {label}
+            </button>
+          ))}
         </div>
-        <label className="tl-label" style={{ flex: "1 1 220px" }}>
-          Email address
-          <input
-            type="email"
-            className="tl-input"
-            value={resetEmail}
-            onChange={(e) => setResetEmail(e.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="tl-btn tl-btn-primary"
-          onClick={() => handleReset(false)}
-        >
-          Send reset link
-        </button>
-        <label className="tl-label" style={{ flex: "1 1 220px" }}>
-          New password
-          <input
-            type="password"
-            className="tl-input"
-            value={resetNewPass}
-            onChange={(e) => setResetNewPass(e.target.value)}
-          />
-        </label>
-        <button type="submit" className="tl-btn tl-btn-secondary">
-          Save new password
-        </button>
-        {resetMessage && (
-          <p style={{ width: "100%", margin: 0, color: "var(--lime)", fontWeight: 600 }}>
-            {resetMessage}
-          </p>
+
+        {mode === "login" && (
+          <form onSubmit={handleLogin} className="tl-card tl-card-pad tl-auth-form">
+            <h2 className="tl-h2" style={{ fontSize: 28 }}>
+              <LogIn size={20} aria-hidden="true" /> LOG IN
+            </h2>
+
+            <label className="tl-label">
+              Email address
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                className="tl-input"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+              />
+            </label>
+
+            <label className="tl-label">
+              Password
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                aria-invalid={Boolean(loginError)}
+                className="tl-input"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+              />
+            </label>
+
+            {loginError && (
+              <span role="alert" style={alertStyle}>
+                {loginError}
+              </span>
+            )}
+
+            <button type="submit" disabled={loginBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
+              {loginBusy ? "Logging in…" : "Log in"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMode("reset")}
+              style={{ background: "none", border: 0, color: "var(--text-muted)", fontSize: 14, cursor: "pointer", padding: 0 }}
+            >
+              Forgot your password?
+            </button>
+
+            <div className="tl-demo-box">
+              <span style={{ fontSize: 13, color: "var(--text-muted)", fontWeight: 600 }}>Demo accounts</span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button
+                  type="button"
+                  className="tl-btn tl-btn-secondary"
+                  style={{ minHeight: 38, padding: "0 14px", fontSize: 13 }}
+                  onClick={() => fillAndLogin("ifeanyi@touchline.tv", "touchline123")}
+                >
+                  Member
+                </button>
+                <button
+                  type="button"
+                  className="tl-btn tl-btn-secondary"
+                  style={{ minHeight: 38, padding: "0 14px", fontSize: 13, borderColor: "var(--gold)", color: "var(--gold)" }}
+                  onClick={() => fillAndLogin("admin@touchline.tv", "admin123")}
+                >
+                  Staff admin
+                </button>
+              </div>
+            </div>
+          </form>
         )}
-      </form>
+
+        {mode === "register" && (
+          <form onSubmit={handleRegister} className="tl-card tl-card-pad tl-auth-form">
+            <h2 className="tl-h2" style={{ fontSize: 28 }}>
+              <UserPlus size={20} aria-hidden="true" /> CREATE ACCOUNT
+            </h2>
+
+            <label className="tl-label">
+              Display name
+              <input
+                type="text"
+                required
+                autoComplete="nickname"
+                className="tl-input"
+                value={regName}
+                onChange={(e) => setRegName(e.target.value)}
+                placeholder="e.g. Chinedu"
+              />
+            </label>
+
+            <label className="tl-label">
+              Email address
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                className="tl-input"
+                value={regEmail}
+                onChange={(e) => setRegEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </label>
+
+            <label className="tl-label">
+              Password
+              <input
+                type="password"
+                required
+                minLength={10}
+                autoComplete="new-password"
+                className="tl-input"
+                value={regPassword}
+                onChange={(e) => setRegPassword(e.target.value)}
+              />
+              <span style={{ fontSize: 12, fontWeight: 400, color: "var(--text-muted)" }}>
+                At least 10 characters, with a letter and a number.
+              </span>
+            </label>
+
+            <label className="tl-check-pill" style={{ justifyContent: "flex-start" }}>
+              <input type="checkbox" checked={regTerms} onChange={(e) => setRegTerms(e.target.checked)} />
+              <span>
+                I accept the <Link href="/legal?tab=Terms">terms and privacy policy</Link>
+              </span>
+            </label>
+
+            {regError && (
+              <span role="alert" style={alertStyle}>
+                {regError}
+              </span>
+            )}
+
+            <button type="submit" disabled={regBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
+              {regBusy ? "Creating account…" : "Create account"}
+            </button>
+          </form>
+        )}
+
+        {mode === "reset" && (
+          <div className="tl-card tl-card-pad tl-auth-form">
+            <h2 className="tl-h2" style={{ fontSize: 28 }}>
+              <KeyRound size={20} aria-hidden="true" /> RESET PASSWORD
+            </h2>
+
+            {resetToken ? (
+              <form onSubmit={confirmReset} className="tl-auth-form" style={{ gap: 14 }}>
+                <p style={{ margin: 0, color: "var(--text-muted)" }}>
+                  Choose a new password for your account. The link works once and expires after 30 minutes.
+                </p>
+                <label className="tl-label">
+                  New password
+                  <input
+                    type="password"
+                    required
+                    minLength={10}
+                    autoComplete="new-password"
+                    className="tl-input"
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                  />
+                </label>
+                {resetError && (
+                  <span role="alert" style={alertStyle}>
+                    {resetError}
+                  </span>
+                )}
+                <button type="submit" disabled={resetBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
+                  {resetBusy ? "Saving…" : "Save new password"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetToken("");
+                    setResetMessage("");
+                  }}
+                  style={{ background: "none", border: 0, color: "var(--text-muted)", fontSize: 14, cursor: "pointer", padding: 0 }}
+                >
+                  Use a different account
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={requestReset} className="tl-auth-form" style={{ gap: 14 }}>
+                <p style={{ margin: 0, color: "var(--text-muted)" }}>
+                  Enter the email on your account and we will send a single-use link.
+                </p>
+                <label className="tl-label">
+                  Email address
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    className="tl-input"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                  />
+                </label>
+                {resetError && (
+                  <span role="alert" style={alertStyle}>
+                    {resetError}
+                  </span>
+                )}
+                {resetMessage && (
+                  <span role="status" style={{ color: "var(--lime)", fontSize: 14, fontWeight: 600 }}>
+                    {resetMessage}
+                  </span>
+                )}
+                {devLink && (
+                  <a href={devLink} className="tl-btn tl-btn-secondary" style={{ fontSize: 13 }}>
+                    Open the reset link (local development)
+                  </a>
+                )}
+                <button type="submit" disabled={resetBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 52 }}>
+                  {resetBusy ? "Sending…" : "Send reset link"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </section>
     </main>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="tl-auth-grid">
+          <div className="tl-skeleton" style={{ minHeight: 320 }} />
+          <div className="tl-skeleton" style={{ minHeight: 420 }} />
+        </main>
+      }
+    >
+      <AuthScreen />
+    </Suspense>
   );
 }

@@ -1,56 +1,74 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { pollVotes } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { apiError, isSameOrigin, readJson } from "@/lib/http";
+import { clientIp, limits, rateLimit, rateLimitHeaders } from "@/lib/rate-limit";
 
 const voteSchema = z.object({
   choice: z.enum(["home", "draw", "away"]),
 });
 
 async function computePoll(matchId: string) {
-  const votes = await db
-    .select()
+  // Aggregated in the database rather than pulling every row into the function.
+  const [row] = await db
+    .select({
+      home: sql<number>`count(*) filter (where ${pollVotes.choice} = 'home')`,
+      draw: sql<number>`count(*) filter (where ${pollVotes.choice} = 'draw')`,
+      away: sql<number>`count(*) filter (where ${pollVotes.choice} = 'away')`,
+    })
     .from(pollVotes)
     .where(eq(pollVotes.matchId, matchId));
-  const tally = { home: 0, draw: 0, away: 0 };
-  for (const v of votes) {
-    if (v.choice === "home" || v.choice === "draw" || v.choice === "away") {
-      tally[v.choice]++;
-    }
-  }
-  const total = tally.home + tally.draw + tally.away;
+
+  const home = Number(row?.home ?? 0);
+  const draw = Number(row?.draw ?? 0);
+  const away = Number(row?.away ?? 0);
+  const total = home + draw + away;
+
   return {
-    ...tally,
+    home,
+    draw,
+    away,
     total,
-    homePct: total ? Math.round((tally.home / total) * 100) : 50,
-    drawPct: total ? Math.round((tally.draw / total) * 100) : 25,
-    awayPct: total ? Math.round((tally.away / total) * 100) : 25,
+    // With no votes there is no distribution to show — reporting 50/25/25
+    // invented an opinion the crowd had not expressed.
+    homePct: total ? Math.round((home / total) * 100) : 0,
+    drawPct: total ? Math.round((draw / total) * 100) : 0,
+    awayPct: total ? Math.round((away / total) * 100) : 0,
   };
 }
 
-export async function GET(
-  _req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const poll = await computePoll(id);
-  return NextResponse.json({ poll });
+  return NextResponse.json(
+    { poll: await computePoll(id) },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }
 
-export async function POST(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { id } = await context.params;
-  const body = await req.json();
-  const parsed = voteSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid poll choice" }, { status: 400 });
+export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
+  if (!isSameOrigin(req)) {
+    return apiError("forbidden", "This request did not come from Touchline.");
   }
+
+  const limited = await rateLimit({ key: `poll:${clientIp(req)}`, ...limits.poll });
+  if (!limited.ok) {
+    return apiError("rate_limited", "Too many votes. Try again in a minute.", {
+      headers: rateLimitHeaders(limited),
+    });
+  }
+
+  const body = await readJson(req);
+  if (!body.ok) return body.response;
+
+  const parsed = voteSchema.safeParse(body.data);
+  if (!parsed.success) return apiError("bad_request", "Invalid poll choice");
+
+  const { id } = await context.params;
 
   const user = await getCurrentUser();
   const cookieStore = await cookies();
@@ -65,11 +83,7 @@ export async function POST(
 
   await db
     .insert(pollVotes)
-    .values({
-      matchId: id,
-      voterKey,
-      choice: parsed.data.choice,
-    })
+    .values({ matchId: id, voterKey, choice: parsed.data.choice })
     .onConflictDoUpdate({
       target: [pollVotes.matchId, pollVotes.voterKey],
       set: { choice: parsed.data.choice },

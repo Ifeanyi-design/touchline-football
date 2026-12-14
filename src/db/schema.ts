@@ -7,6 +7,7 @@ import {
   timestamp,
   jsonb,
   uniqueIndex,
+  index,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
@@ -29,15 +30,19 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const sessions = pgTable("sessions", {
-  id: text("id").primaryKey(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  deviceLabel: text("device_label").notNull().default("Web browser"),
-  expiresAt: timestamp("expires_at").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    deviceLabel: text("device_label").notNull().default("Web browser"),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("sessions_user_idx").on(table.userId, table.expiresAt)]
+);
 
 export const competitions = pgTable("competitions", {
   slug: text("slug").primaryKey(),
@@ -66,45 +71,55 @@ export const teams = pgTable("teams", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const matches = pgTable("matches", {
-  id: text("id").primaryKey(),
-  homeSlug: text("home_slug").notNull(),
-  homeName: text("home_name").notNull(),
-  homeShort: text("home_short").notNull(),
-  homeLogo: text("home_logo").notNull().default(""),
-  homeColor: text("home_color").notNull().default("#6FB7FF"),
-  awaySlug: text("away_slug").notNull(),
-  awayName: text("away_name").notNull(),
-  awayShort: text("away_short").notNull(),
-  awayLogo: text("away_logo").notNull().default(""),
-  awayColor: text("away_color").notNull().default("#FFC857"),
-  homeScore: integer("home_score"),
-  awayScore: integer("away_score"),
-  status: text("status").notNull(), // 'live' | 'upcoming' | 'finished'
-  statusText: text("status_text").notNull(),
-  liveMinute: text("live_minute"),
-  kickoffAt: timestamp("kickoff_at").notNull(),
-  competitionSlug: text("competition_slug").notNull(),
-  competitionName: text("competition_name").notNull(),
-  competitionLogo: text("competition_logo").notNull().default(""),
-  round: text("round"),
-  venue: text("venue"),
-  referee: text("referee"),
-  accessTier: text("access_tier").notNull().default("free"), // 'free' | 'account' | 'premium'
-  streamable: boolean("streamable").notNull().default(true),
-  streamSource: text("stream_source"),
-  streamEmbedUrl: text("stream_embed_url"),
-  streamHealth: text("stream_health").notNull().default("Good"),
-  bitrateMbps: text("bitrate_mbps").notNull().default("4.8 Mbps"),
-  viewersCount: integer("viewers_count").notNull().default(0),
-  rightsHolder: text("rights_holder").notNull().default("Licensed Match Feed"),
-  rightsCleared: boolean("rights_cleared").notNull().default(true),
-  allowedRegions: text("allowed_regions").notNull().default("Global"),
-  featuredRank: integer("featured_rank").notNull().default(100),
-  heroImage: text("hero_image").notNull().default("/images/hero-stadium.jpg"),
-  detailJson: jsonb("detail_json").$type<Record<string, unknown> | null>(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const matches = pgTable(
+  "matches",
+  {
+    id: text("id").primaryKey(),
+    homeSlug: text("home_slug").notNull(),
+    homeName: text("home_name").notNull(),
+    homeShort: text("home_short").notNull(),
+    homeLogo: text("home_logo").notNull().default(""),
+    homeColor: text("home_color").notNull().default("#6FB7FF"),
+    awaySlug: text("away_slug").notNull(),
+    awayName: text("away_name").notNull(),
+    awayShort: text("away_short").notNull(),
+    awayLogo: text("away_logo").notNull().default(""),
+    awayColor: text("away_color").notNull().default("#FFC857"),
+    homeScore: integer("home_score"),
+    awayScore: integer("away_score"),
+    status: text("status").notNull(), // 'live' | 'upcoming' | 'finished'
+    statusText: text("status_text").notNull(),
+    liveMinute: text("live_minute"),
+    kickoffAt: timestamp("kickoff_at").notNull(),
+    competitionSlug: text("competition_slug").notNull(),
+    competitionName: text("competition_name").notNull(),
+    competitionLogo: text("competition_logo").notNull().default(""),
+    round: text("round"),
+    venue: text("venue"),
+    referee: text("referee"),
+    accessTier: text("access_tier").notNull().default("free"), // 'free' | 'account' | 'premium'
+    streamable: boolean("streamable").notNull().default(true),
+    streamSource: text("stream_source"),
+    streamEmbedUrl: text("stream_embed_url"),
+    streamHealth: text("stream_health"),
+    bitrateMbps: text("bitrate_mbps"),
+    viewersCount: integer("viewers_count").notNull().default(0),
+    rightsHolder: text("rights_holder").notNull().default("Licensed Match Feed"),
+    rightsCleared: boolean("rights_cleared").notNull().default(true),
+    allowedRegions: text("allowed_regions").notNull().default("Global"),
+    featuredRank: integer("featured_rank").notNull().default(100),
+    heroImage: text("hero_image").notNull().default("/images/hero-stadium.jpg"),
+    detailJson: jsonb("detail_json").$type<Record<string, unknown> | null>(),
+    detailSyncedAt: timestamp("detail_synced_at"),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("matches_status_kickoff_idx").on(table.status, table.kickoffAt),
+    index("matches_kickoff_idx").on(table.kickoffAt),
+    index("matches_competition_kickoff_idx").on(table.competitionSlug, table.kickoffAt),
+    index("matches_featured_idx").on(table.featuredRank),
+  ]
+);
 
 export const standingsCache = pgTable("standings_cache", {
   competitionSlug: text("competition_slug").primaryKey(),
@@ -156,25 +171,33 @@ export const articles = pgTable("articles", {
   publishedAt: timestamp("published_at").defaultNow().notNull(),
 });
 
-export const articleComments = pgTable("article_comments", {
-  id: serial("id").primaryKey(),
-  articleSlug: text("article_slug").notNull(),
-  userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
-  authorName: text("author_name").notNull(),
-  body: text("body").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const articleComments = pgTable(
+  "article_comments",
+  {
+    id: serial("id").primaryKey(),
+    articleSlug: text("article_slug").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("article_comments_slug_idx").on(table.articleSlug, table.createdAt)]
+);
 
-export const chatMessages = pgTable("chat_messages", {
-  id: serial("id").primaryKey(),
-  matchId: text("match_id").notNull(),
-  userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
-  authorName: text("author_name").notNull(),
-  authorInitials: text("author_initials").notNull(),
-  avatarColor: text("avatar_color").notNull().default("#C8F23C"),
-  message: text("message").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: serial("id").primaryKey(),
+    matchId: text("match_id").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    authorInitials: text("author_initials").notNull(),
+    avatarColor: text("avatar_color").notNull().default("#C8F23C"),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("chat_messages_match_idx").on(table.matchId, table.createdAt)]
+);
 
 export const pollVotes = pgTable(
   "poll_votes",
@@ -210,42 +233,83 @@ export const follows = pgTable(
   ]
 );
 
-export const libraryItems = pgTable("library_items", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind").notNull(), // 'saved' | 'history' | 'reminder' | 'clip'
-  targetType: text("target_type").notNull(),
-  targetId: text("target_id").notNull(),
-  title: text("title").notNull(),
-  meta: text("meta").notNull(),
-  href: text("href").notNull(),
-  progressPct: integer("progress_pct").notNull().default(0),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+export const libraryItems = pgTable(
+  "library_items",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // 'saved' | 'history' | 'reminder' | 'clip'
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    title: text("title").notNull(),
+    meta: text("meta").notNull(),
+    href: text("href").notNull(),
+    progressPct: integer("progress_pct").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("library_items_user_idx").on(table.userId, table.kind, table.createdAt),
+    uniqueIndex("library_items_unique_idx").on(table.userId, table.kind, table.targetId),
+  ]
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    meta: text("meta").notNull(),
+    href: text("href").notNull(),
+    cta: text("cta").notNull().default("Open"),
+    isRead: boolean("is_read").notNull().default(false),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("notifications_user_idx").on(table.userId, table.isRead, table.createdAt)]
+);
+
+export const reports = pgTable(
+  "reports",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind").notNull(), // 'stream_problem' | 'chat_report' | 'takedown' | 'broadcast_application' | 'upgrade_request'
+    reporterName: text("reporter_name").notNull(),
+    matchId: text("match_id"),
+    targetLabel: text("target_label").notNull(),
+    reason: text("reason").notNull(),
+    details: text("details").notNull().default(""),
+    status: text("status").notNull().default("New"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("reports_status_idx").on(table.status, table.createdAt)]
+);
+
+/**
+ * Small key/value store for cross-instance coordination: job locks and the
+ * timestamp of the last successful sync. Kept deliberately tiny so it stays
+ * cheap on serverless Postgres.
+ */
+export const appKv = pgTable("app_kv", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const notifications = pgTable("notifications", {
-  id: serial("id").primaryKey(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  meta: text("meta").notNull(),
-  href: text("href").notNull(),
-  cta: text("cta").notNull().default("Open"),
-  isRead: boolean("is_read").notNull().default(false),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
-
-export const reports = pgTable("reports", {
-  id: serial("id").primaryKey(),
-  kind: text("kind").notNull(), // 'stream_problem' | 'chat_report' | 'takedown' | 'broadcast_application'
-  reporterName: text("reporter_name").notNull(),
-  matchId: text("match_id"),
-  targetLabel: text("target_label").notNull(),
-  reason: text("reason").notNull(),
-  details: text("details").notNull().default(""),
-  status: text("status").notNull().default("New"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+/**
+ * Fixed-window counters for API rate limiting. DB-backed because Vercel
+ * functions are horizontally scaled, so an in-memory counter would reset on
+ * every cold start and never be shared between instances.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    expiresAt: timestamp("expires_at").notNull(),
+  },
+  (table) => [index("rate_limits_expiry_idx").on(table.expiresAt)]
+);

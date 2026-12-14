@@ -80,6 +80,21 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function patchUser(u: AdminUserRow, patch: Record<string, unknown>, label: string) {
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: u.id, ...patch }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(json.error ?? "Update failed", "coral");
+      return;
+    }
+    showToast(`${u.displayName}: ${label}`);
+    await reloadAll();
+  }
+
   async function updateReport(id: number, status: string) {
     const res = await fetch(`/api/admin/reports/${id}`, {
       method: "PATCH",
@@ -149,9 +164,10 @@ export default function AdminUsersPage() {
                 <tr>
                   <th>Name</th>
                   <th>Email</th>
+                  <th>Role</th>
                   <th>Plan</th>
                   <th>Status</th>
-                  <th>Action</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -159,19 +175,46 @@ export default function AdminUsersPage() {
                   <tr key={u.id}>
                     <td>{u.displayName}</td>
                     <td style={{ color: "var(--text-muted)" }}>{u.email}</td>
-                    <td>{u.plan}</td>
+                    <td style={{ fontWeight: 700, color: u.role === "admin" ? "var(--gold)" : "var(--text-muted)" }}>
+                      {u.role}
+                    </td>
+                    <td style={{ fontWeight: 700, color: u.plan === "premium" ? "var(--lime)" : "var(--text-muted)" }}>
+                      {u.plan}
+                    </td>
                     <td style={{ color: u.status === "active" ? "var(--lime)" : "var(--gold)", fontWeight: 700 }}>
                       {u.status}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="tl-btn tl-btn-secondary"
-                        style={{ minHeight: 36, padding: "0 14px", fontSize: 13 }}
-                        onClick={() => toggleUserStatus(u)}
-                      >
-                        {u.status === "active" ? "Mute" : "Restore"}
-                      </button>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="tl-btn tl-btn-secondary"
+                          style={{ minHeight: 36, padding: "0 12px", fontSize: 13 }}
+                          onClick={() => toggleUserStatus(u)}
+                        >
+                          {u.status === "active" ? "Mute" : "Restore"}
+                        </button>
+                        <button
+                          type="button"
+                          className="tl-btn tl-btn-ghost"
+                          style={{ minHeight: 36, padding: "0 12px", fontSize: 13 }}
+                          onClick={() =>
+                            patchUser(u, { plan: u.plan === "premium" ? "free" : "premium" }, `plan ${u.plan === "premium" ? "free" : "premium"}`)
+                          }
+                        >
+                          {u.plan === "premium" ? "Downgrade" : "Grant Premium"}
+                        </button>
+                        <button
+                          type="button"
+                          className="tl-btn tl-btn-ghost"
+                          style={{ minHeight: 36, padding: "0 12px", fontSize: 13 }}
+                          onClick={() =>
+                            patchUser(u, { role: u.role === "admin" ? "member" : "admin" }, `role ${u.role === "admin" ? "member" : "admin"}`)
+                          }
+                        >
+                          {u.role === "admin" ? "Revoke staff" : "Make staff"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

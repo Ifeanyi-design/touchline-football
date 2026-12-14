@@ -50,6 +50,15 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   const [editingName, setEditingName] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+
+  const [deletePassword, setDeletePassword] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
   if (!user) {
     return (
       <main className="tl-main tl-main-narrow">
@@ -85,14 +94,44 @@ export default function SettingsPage() {
     router.push("/");
   }
 
+  async function handlePasswordChange(e: React.FormEvent) {
+    e.preventDefault();
+    setPasswordError("");
+    setPasswordBusy(true);
+    try {
+      const res = await fetch("/api/user/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setPasswordError(json.error ?? "Could not update the password.");
+        return;
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      showToast(json.message ?? "Password updated");
+    } finally {
+      setPasswordBusy(false);
+    }
+  }
+
   async function handleDeleteAccount() {
-    if (!confirm("Permanently delete your Touchline account and library?")) return;
-    const res = await fetch("/api/user/settings", { method: "DELETE" });
+    setDeleteError("");
+    const res = await fetch("/api/user/settings", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: deletePassword }),
+    });
+    const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setUser(null);
       showToast("Account deleted");
       router.push("/");
+      return;
     }
+    setDeleteError(json.error ?? "Could not delete the account.");
   }
 
   return (
@@ -262,20 +301,65 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Plan & Billing */}
+      {/* Security */}
+      <section className="tl-card" style={{ padding: "8px 22px 22px" }}>
+        <h2 className="tl-h2" style={{ fontSize: 24, padding: "12px 0" }}>SECURITY</h2>
+        <form onSubmit={handlePasswordChange} style={{ display: "flex", flexDirection: "column", gap: 12, borderTop: "1px solid var(--border)", paddingTop: 16 }}>
+          <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
+            Changing your password signs out every other device. Your current password is required.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 12 }}>
+            <label className="tl-label">
+              Current password
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                className="tl-input"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </label>
+            <label className="tl-label">
+              New password
+              <input
+                type="password"
+                required
+                minLength={10}
+                autoComplete="new-password"
+                className="tl-input"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </label>
+          </div>
+          {passwordError && (
+            <span role="alert" style={{ color: "var(--coral-soft)", fontSize: 14 }}>
+              {passwordError}
+            </span>
+          )}
+          <div>
+            <button type="submit" disabled={passwordBusy} className="tl-btn tl-btn-primary" style={{ minHeight: 44 }}>
+              {passwordBusy ? "Updating…" : "Update password"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Plan */}
       <section className="tl-card" style={{ padding: "8px 22px" }}>
-        <h2 className="tl-h2" style={{ fontSize: 24, padding: "12px 0" }}>PLAN AND BILLING</h2>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, minHeight: 68, borderTop: "1px solid var(--border)" }}>
+        <h2 className="tl-h2" style={{ fontSize: 24, padding: "12px 0" }}>PLAN</h2>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, minHeight: 68, borderTop: "1px solid var(--border)", flexWrap: "wrap" }}>
           <div>
             <strong>Current plan: {user.plan === "premium" ? "Touchline Premium" : "Free"}</strong>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
               {user.plan === "premium"
-                ? "4-game multiview & Full HD active"
-                : "Free live matches, highlights, chat and 2-game multiview"}
+                ? "Premium access is active on this account."
+                : "Billing is not enabled yet — you can request Premium and staff will activate it."}
             </div>
           </div>
           <Link href="/plans" className="tl-btn tl-btn-secondary" style={{ minHeight: 40 }}>
-            {user.plan === "premium" ? "Manage plan" : "See plans"}
+            {user.plan === "premium" ? "About plans" : "Request Premium"}
           </Link>
         </div>
       </section>
@@ -288,11 +372,46 @@ export default function SettingsPage() {
           type="button"
           className="tl-btn tl-btn-ghost"
           style={{ borderColor: "var(--coral)", color: "var(--coral-soft)" }}
-          onClick={handleDeleteAccount}
+          onClick={() => setConfirmDelete((value) => !value)}
         >
-          Delete account
+          {confirmDelete ? "Cancel deletion" : "Delete account"}
         </button>
       </div>
+
+      {confirmDelete && (
+        <section className="tl-card tl-card-pad" style={{ borderColor: "var(--coral)", display: "flex", flexDirection: "column", gap: 12 }}>
+          <strong>Delete your account permanently?</strong>
+          <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
+            This removes your profile, follows, library and chat history. It cannot be undone. Enter your password to
+            confirm.
+          </p>
+          <label className="tl-label" style={{ maxWidth: 320 }}>
+            Password
+            <input
+              type="password"
+              autoComplete="current-password"
+              className="tl-input"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+            />
+          </label>
+          {deleteError && (
+            <span role="alert" style={{ color: "var(--coral-soft)", fontSize: 14 }}>
+              {deleteError}
+            </span>
+          )}
+          <div>
+            <button
+              type="button"
+              className="tl-btn tl-btn-danger"
+              disabled={deletePassword.length === 0}
+              onClick={handleDeleteAccount}
+            >
+              Delete my account
+            </button>
+          </div>
+        </section>
+      )}
     </main>
   );
 }

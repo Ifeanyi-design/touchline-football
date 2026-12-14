@@ -59,18 +59,13 @@ export function ReplayClient({ video, upNext }: ReplayClientProps) {
           homeShort={(video.homeName ?? "HOM").slice(0, 3).toUpperCase()}
           awayName={video.awayName ?? "Touchline"}
           awayShort={(video.awayName ?? "AWY").slice(0, 3).toUpperCase()}
-          homeScore={video.scoreLine ? Number(video.scoreLine.split("–")[0]?.trim()) || 2 : 2}
-          awayScore={video.scoreLine ? Number(video.scoreLine.split("–")[1]?.trim()) || 1 : 1}
+          homeScore={video.scoreLine ? Number(video.scoreLine.split("–")[0]?.trim()) : null}
+          awayScore={video.scoreLine ? Number(video.scoreLine.split("–")[1]?.trim()) : null}
           competitionName={video.metaText}
           heroImage={video.thumbnail}
+          status="finished"
           isReplay
           durationLabel={lengthMode.split(" · ")[1]}
-          markers={video.momentsJson.map((m) => ({
-            min: m.min,
-            pct: m.pct,
-            label: m.text,
-            isGoal: true,
-          }))}
         />
 
         {/* Length Switcher */}

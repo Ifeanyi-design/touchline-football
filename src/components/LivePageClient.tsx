@@ -26,7 +26,7 @@ export interface MatchRow {
   competitionSlug: string;
   competitionName: string;
   accessTier: string;
-  viewersCount: number;
+  hasStream: boolean;
   heroImage: string;
 }
 
@@ -47,6 +47,7 @@ export function LivePageClient({
 }) {
   const [filter, setFilter] = useState("All");
   const { user, openModal } = useApp();
+  const withVideo = liveMatches.filter((m) => m.hasStream).length;
 
   const filtered = liveMatches.filter((m) => {
     if (filter === "All") return true;
@@ -71,7 +72,8 @@ export function LivePageClient({
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <h1 className="tl-h1">LIVE NOW</h1>
           <span style={{ color: "var(--text-muted)" }}>
-            {liveMatches.length} matches on air · Real-time streams &amp; match centres
+            {liveMatches.length} {liveMatches.length === 1 ? "match" : "matches"} in play ·{" "}
+            {withVideo > 0 ? `${withVideo} with video · ` : ""}Real-time scores &amp; match centres
           </span>
         </div>
         <Link href="/multiview" className="tl-btn tl-btn-secondary">
@@ -149,7 +151,7 @@ export function LivePageClient({
                       <ClubBadge name={m.awayName} shortCode={m.awayShort} logo={m.awayLogo} color={m.awayColor} size={34} />
                     </div>
                     <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 600 }}>
-                      {((m.viewersCount || 3200) / 1000).toFixed(1)}k
+                      {m.hasStream ? "Video" : "Scores"}
                     </span>
                   </div>
                 </div>
@@ -175,7 +177,7 @@ export function LivePageClient({
                       </button>
                     ) : (
                       <Link href={`/watch/${m.id}`} className="tl-btn tl-btn-primary" style={{ width: "100%" }}>
-                        Watch
+                        {m.hasStream ? "Watch" : "Match centre"}
                       </Link>
                     )}
                   </div>
